@@ -147,6 +147,24 @@ Library._open        = true
 -- ============================================================
 --  Notification System
 -- ============================================================
+
+-- Creates a standalone ScreenGui just for notifications.
+-- Called automatically the first time Notify() is used,
+-- so you never need to call CreateWindow() first.
+function Library:_ensureNotifGui()
+    if self._notifHolder then return end
+
+    local gui = create("ScreenGui", {
+        Name           = "JonasUI_Notifs",
+        ResetOnSpawn   = false,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        IgnoreGuiInset = true,
+        Parent         = (RunService:IsStudio() and LocalPlayer:WaitForChild("PlayerGui")) or CoreGui,
+    })
+    self._notifGui = gui
+    self:_setupNotifications(gui)
+end
+
 function Library:_setupNotifications(screenGui)
     local holder = create("Frame", {
         Name             = "NotificationHolder",
@@ -185,7 +203,8 @@ function Library:Notify(options)
     }
     local barColor = typeColors[ntype] or Theme.Accent
 
-    if not self._notifHolder then return end
+    -- Auto-create the notif GUI if it doesn't exist yet
+    self:_ensureNotifGui()
 
     local card = create("Frame", {
         Name             = "Notif",
@@ -279,7 +298,16 @@ function Library:CreateWindow(options)
         Parent           = (RunService:IsStudio() and LocalPlayer:WaitForChild("PlayerGui")) or CoreGui,
     })
 
-    self:_setupNotifications(screenGui)
+    -- If Notify() was already called standalone, move the notif holder
+    -- into this ScreenGui so everything lives in one place.
+    -- Otherwise set it up fresh.
+    if self._notifHolder and self._notifGui then
+        self._notifHolder.Parent = screenGui
+        self._notifGui:Destroy()
+        self._notifGui = nil
+    else
+        self:_setupNotifications(screenGui)
+    end
 
     -- Root window frame
     local root = create("Frame", {
