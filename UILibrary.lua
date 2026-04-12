@@ -604,9 +604,10 @@ function Library:CreateWindow(options)
 
     function Window:AddTab(name)
         local tab = {
-            _sections = {},
-            _name     = name,
-            _window   = self,
+            _sections    = {},
+            _sideItems   = {},   -- sidebar nav buttons belonging to this tab
+            _name        = name,
+            _window      = self,
         }
 
         -- Tab button in top bar
@@ -625,17 +626,32 @@ function Library:CreateWindow(options)
         }, { makeCorner(6) })
         makePadding(0, 0, 10, 10).Parent = btn
 
-        -- Sidebar section label for this tab
-        local sideLabel = create("TextLabel", {
-            Size             = UDim2.new(1, 0, 0, 24),
+        -- Each tab gets its own sidebar container so items don't bleed across tabs
+        local sideGroup = create("Frame", {
+            Size             = UDim2.new(1, 0, 0, 0),
+            AutomaticSize    = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            LayoutOrder      = #self._tabs + 1,
+            Visible          = false,
+            Parent           = sidebar,
+        })
+        create("UIListLayout", {
+            SortOrder = Enum.SortOrder.LayoutOrder,
+            Padding   = UDim.new(0, 2),
+            Parent    = sideGroup,
+        })
+
+        -- Tab label at top of its sidebar group
+        create("TextLabel", {
+            Size             = UDim2.new(1, 0, 0, 22),
             BackgroundTransparency = 1,
             Text             = string.upper(name),
             TextColor3       = Theme.TextDim,
             TextSize         = 9,
             Font             = Enum.Font.GothamBold,
             TextXAlignment   = Enum.TextXAlignment.Left,
-            LayoutOrder      = (#self._tabs) * 100,
-            Parent           = sidebar,
+            LayoutOrder      = 0,
+            Parent           = sideGroup,
         }, { makePadding(6, 2, 16, 8) })
 
         -- Content scroll frame for this tab
@@ -662,24 +678,26 @@ function Library:CreateWindow(options)
             Parent        = contentScroll,
         })
 
-        tab._btn     = btn
-        tab._content = contentScroll
-        tab._label   = sideLabel
+        tab._btn       = btn
+        tab._content   = contentScroll
+        tab._sideGroup = sideGroup
 
+        -- activate() scoped correctly per tab via upvalue
         local function activate()
-            -- deactivate others
             for _, t in ipairs(self._tabs) do
-                t._content.Visible        = false
+                t._content.Visible            = false
                 t._btn.BackgroundTransparency = 1
-                t._btn.TextColor3         = Theme.TextMuted
+                t._btn.TextColor3             = Theme.TextMuted
+                t._sideGroup.Visible          = false
             end
-            -- activate this
             contentScroll.Visible        = true
             btn.BackgroundTransparency   = 0
             btn.TextColor3               = Theme.Text
+            sideGroup.Visible            = true
             self._activeTab              = tab
         end
 
+        tab._activate = activate
         btn.MouseButton1Click:Connect(activate)
 
         table.insert(self._tabs, tab)
@@ -693,7 +711,7 @@ function Library:CreateWindow(options)
 
             local order = (#self._sections + 1) * 10
 
-            -- Sidebar item
+            -- Sidebar nav item — parented to THIS tab's sideGroup
             local sideItem = create("TextButton", {
                 Size             = UDim2.new(1, 0, 0, 32),
                 BackgroundColor3 = Theme.Accent,
@@ -705,7 +723,7 @@ function Library:CreateWindow(options)
                 TextXAlignment   = Enum.TextXAlignment.Left,
                 AutoButtonColor  = false,
                 LayoutOrder      = order,
-                Parent           = sidebar,
+                Parent           = sideGroup,
             }, { makePadding(0, 0, 16, 8) })
 
             -- left accent bar (hidden by default)
@@ -717,6 +735,8 @@ function Library:CreateWindow(options)
                 Visible          = false,
                 Parent           = sideItem,
             }, { makeCorner(2) })
+
+            table.insert(self._sideItems, { item = sideItem, accent = sideAccent })
 
             -- Section card in content
             local card = create("Frame", {
@@ -764,26 +784,7 @@ function Library:CreateWindow(options)
             })
             create("UIPadding", { PaddingBottom = UDim.new(0, 8), Parent = itemHolder })
 
-            -- sidebar navigation to this section
-            sideItem.MouseButton1Click:Connect(function()
-                -- deselect all sidebar items
-                for _, ch in ipairs(sidebar:GetChildren()) do
-                    if ch:IsA("TextButton") then
-                        ch.TextColor3 = Theme.TextMuted
-                        local acc = ch:FindFirstChild("Frame")
-                        if acc then acc.Visible = false end
-                    end
-                end
-                sideItem.TextColor3 = Theme.AccentLight
-                sideAccent.Visible  = true
-                -- scroll to card
-                local yPos = card.AbsolutePosition.Y - contentScroll.AbsolutePosition.Y + contentScroll.CanvasPosition.Y
-                tween(contentScroll, { CanvasPosition = Vector2.new(0, math.max(0, yPos - 10)) }, 0.25)
-                -- switch to correct tab
-                activate()
-            end)
 
-            table.insert(self._sections, section)
 
             -- ──────────────────────────────────────────────────
             --  Component builders
