@@ -43,6 +43,11 @@
         game.Players.LocalPlayer.Character:MoveTo(Vector3.new(0,5,0))
     end)
 
+    -- Changeable label example:
+    local myLabel = Section:AddLabel("Loading...")
+    task.wait(2)
+    myLabel.Set("Loaded!")
+
     JonasUI:Notify({
         Title   = "JonasUI Loaded",
         Message = "Press LCtrl to toggle the menu.",
@@ -54,34 +59,34 @@
 -- ============================================================
 --  Services
 -- ============================================================
-local Players        = game:GetService("Players")
-local TweenService   = game:GetService("TweenService")
+local Players          = game:GetService("Players")
+local TweenService     = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
-local RunService     = game:GetService("RunService")
-local CoreGui        = game:GetService("CoreGui")
+local RunService       = game:GetService("RunService")
+local CoreGui          = game:GetService("CoreGui")
 
-local LocalPlayer    = Players.LocalPlayer
-local Mouse          = LocalPlayer:GetMouse()
+local LocalPlayer = Players.LocalPlayer
+local Mouse       = LocalPlayer:GetMouse()
 
 -- ============================================================
 --  Theme
 -- ============================================================
 local Theme = {
-    Background    = Color3.fromRGB(15,  15,  17),
-    Surface       = Color3.fromRGB(23,  23,  26),
-    Surface2      = Color3.fromRGB(30,  30,  35),
-    Surface3      = Color3.fromRGB(38,  38,  45),
-    Border        = Color3.fromRGB(46,  46,  56),
-    Accent        = Color3.fromRGB(232, 69,  10),
-    AccentLight   = Color3.fromRGB(255, 107, 53),
-    Text          = Color3.fromRGB(240, 240, 240),
-    TextMuted     = Color3.fromRGB(122, 122, 142),
-    TextDim       = Color3.fromRGB(80,  80,  95),
-    White         = Color3.fromRGB(255, 255, 255),
-    Success       = Color3.fromRGB(34,  197, 94),
-    Warning       = Color3.fromRGB(245, 158, 11),
-    Error         = Color3.fromRGB(239, 68,  68),
-    Info          = Color3.fromRGB(232, 69,  10),
+    Background  = Color3.fromRGB(15,  15,  17),
+    Surface     = Color3.fromRGB(23,  23,  26),
+    Surface2    = Color3.fromRGB(30,  30,  35),
+    Surface3    = Color3.fromRGB(38,  38,  45),
+    Border      = Color3.fromRGB(46,  46,  56),
+    Accent      = Color3.fromRGB(232, 69,  10),
+    AccentLight = Color3.fromRGB(255, 107, 53),
+    Text        = Color3.fromRGB(240, 240, 240),
+    TextMuted   = Color3.fromRGB(122, 122, 142),
+    TextDim     = Color3.fromRGB(80,  80,  95),
+    White       = Color3.fromRGB(255, 255, 255),
+    Success     = Color3.fromRGB(34,  197, 94),
+    Warning     = Color3.fromRGB(245, 158, 11),
+    Error       = Color3.fromRGB(239, 68,  68),
+    Info        = Color3.fromRGB(232, 69,  10),
 }
 
 -- ============================================================
@@ -96,12 +101,8 @@ end
 
 local function create(class, props, children)
     local obj = Instance.new(class)
-    for k, v in pairs(props or {}) do
-        obj[k] = v
-    end
-    for _, child in ipairs(children or {}) do
-        child.Parent = obj
-    end
+    for k, v in pairs(props or {}) do obj[k] = v end
+    for _, child in ipairs(children or {}) do child.Parent = obj end
     return obj
 end
 
@@ -147,10 +148,6 @@ Library._open        = true
 -- ============================================================
 --  Notification System
 -- ============================================================
-
--- Creates a standalone ScreenGui just for notifications.
--- Called automatically the first time Notify() is used,
--- so you never need to call CreateWindow() first.
 function Library:_ensureNotifGui()
     if self._notifHolder then return end
 
@@ -167,18 +164,18 @@ end
 
 function Library:_setupNotifications(screenGui)
     local holder = create("Frame", {
-        Name             = "NotificationHolder",
-        Size             = UDim2.new(0, 300, 1, 0),
-        Position         = UDim2.new(1, -316, 0, 0),
+        Name                   = "NotificationHolder",
+        Size                   = UDim2.new(0, 300, 1, 0),
+        Position               = UDim2.new(1, -316, 0, 0),
         BackgroundTransparency = 1,
-        AnchorPoint      = Vector2.new(0, 0),
-        Parent           = screenGui,
+        AnchorPoint            = Vector2.new(0, 0),
+        Parent                 = screenGui,
     })
     create("UIListLayout", {
-        SortOrder        = Enum.SortOrder.LayoutOrder,
-        VerticalAlignment= Enum.VerticalAlignment.Bottom,
-        Padding          = UDim.new(0, 8),
-        Parent           = holder,
+        SortOrder         = Enum.SortOrder.LayoutOrder,
+        VerticalAlignment = Enum.VerticalAlignment.Bottom,
+        Padding           = UDim.new(0, 8),
+        Parent            = holder,
     })
     create("UIPadding", {
         PaddingBottom = UDim.new(0, 16),
@@ -203,19 +200,17 @@ function Library:Notify(options)
     }
     local barColor = typeColors[ntype] or Theme.Accent
 
-    -- Auto-create the notif GUI if it doesn't exist yet
     self:_ensureNotifGui()
 
     local card = create("Frame", {
-        Name             = "Notif",
-        Size             = UDim2.new(1, 0, 0, 64),
-        BackgroundColor3 = Theme.Surface,
-        ClipsDescendants = true,
-        LayoutOrder      = tick(),
-        Parent           = self._notifHolder,
+        Name                   = "Notif",
+        Size                   = UDim2.new(1, 0, 0, 64),
+        BackgroundColor3       = Theme.Surface,
+        ClipsDescendants       = true,
+        LayoutOrder            = tick(),
+        Parent                 = self._notifHolder,
     }, { makeCorner(10), makeStroke(Theme.Border, 1) })
 
-    -- left accent bar
     create("Frame", {
         Size             = UDim2.new(0, 3, 1, 0),
         BackgroundColor3 = barColor,
@@ -223,55 +218,49 @@ function Library:Notify(options)
         Parent           = card,
     }, { makeCorner(2) })
 
-    -- content
     local content = create("Frame", {
-        Size             = UDim2.new(1, -16, 1, 0),
-        Position         = UDim2.new(0, 14, 0, 0),
+        Size                   = UDim2.new(1, -16, 1, 0),
+        Position               = UDim2.new(0, 14, 0, 0),
         BackgroundTransparency = 1,
-        Parent           = card,
+        Parent                 = card,
     })
     create("TextLabel", {
-        Size             = UDim2.new(1, -8, 0, 18),
-        Position         = UDim2.new(0, 0, 0, 10),
+        Size                   = UDim2.new(1, -8, 0, 18),
+        Position               = UDim2.new(0, 0, 0, 10),
         BackgroundTransparency = 1,
-        Text             = title,
-        TextColor3       = Theme.Text,
-        TextSize         = 13,
-        Font             = Enum.Font.GothamBold,
-        TextXAlignment   = Enum.TextXAlignment.Left,
-        Parent           = content,
+        Text                   = title,
+        TextColor3             = Theme.Text,
+        TextSize               = 13,
+        Font                   = Enum.Font.GothamBold,
+        TextXAlignment         = Enum.TextXAlignment.Left,
+        Parent                 = content,
     })
     create("TextLabel", {
-        Size             = UDim2.new(1, -8, 0, 28),
-        Position         = UDim2.new(0, 0, 0, 30),
+        Size                   = UDim2.new(1, -8, 0, 28),
+        Position               = UDim2.new(0, 0, 0, 30),
         BackgroundTransparency = 1,
-        Text             = message,
-        TextColor3       = Theme.TextMuted,
-        TextSize         = 11,
-        Font             = Enum.Font.Gotham,
-        TextXAlignment   = Enum.TextXAlignment.Left,
-        TextWrapped      = true,
-        Parent           = content,
+        Text                   = message,
+        TextColor3             = Theme.TextMuted,
+        TextSize               = 11,
+        Font                   = Enum.Font.Gotham,
+        TextXAlignment         = Enum.TextXAlignment.Left,
+        TextWrapped            = true,
+        Parent                 = content,
     })
 
-    -- timer bar
     local timerBar = create("Frame", {
-        Size             = UDim2.new(1, 0, 0, 2),
-        Position         = UDim2.new(0, 0, 1, -2),
-        BackgroundColor3 = barColor,
+        Size                   = UDim2.new(1, 0, 0, 2),
+        Position               = UDim2.new(0, 0, 1, -2),
+        BackgroundColor3       = barColor,
         BackgroundTransparency = 0.5,
-        BorderSizePixel  = 0,
-        Parent           = card,
+        BorderSizePixel        = 0,
+        Parent                 = card,
     })
 
-    -- slide in
     card.Position = UDim2.new(1, 20, 0, 0)
     tween(card, { Position = UDim2.new(0, 0, 0, 0) }, 0.35, Enum.EasingStyle.Back)
-
-    -- timer bar shrink
     tween(timerBar, { Size = UDim2.new(0, 0, 0, 2) }, duration, Enum.EasingStyle.Linear)
 
-    -- dismiss
     task.delay(duration, function()
         tween(card, { Position = UDim2.new(1, 20, 0, 0) }, 0.25)
         task.wait(0.3)
@@ -289,7 +278,6 @@ function Library:CreateWindow(options)
     local keybind  = options.Keybind  or Enum.KeyCode.LeftControl
     local tabWidth = options.TabWidth or 150
 
-    -- Screen GUI
     local screenGui = create("ScreenGui", {
         Name             = "JonasUI",
         ResetOnSpawn     = false,
@@ -298,9 +286,6 @@ function Library:CreateWindow(options)
         Parent           = (RunService:IsStudio() and LocalPlayer:WaitForChild("PlayerGui")) or CoreGui,
     })
 
-    -- If Notify() was already called standalone, move the notif holder
-    -- into this ScreenGui so everything lives in one place.
-    -- Otherwise set it up fresh.
     if self._notifHolder and self._notifGui then
         self._notifHolder.Parent = screenGui
         self._notifGui:Destroy()
@@ -321,17 +306,17 @@ function Library:CreateWindow(options)
 
     -- Drop shadow
     create("ImageLabel", {
-        Name             = "Shadow",
-        Size             = UDim2.new(1, 40, 1, 40),
-        Position         = UDim2.new(0, -20, 0, -10),
+        Name              = "Shadow",
+        Size              = UDim2.new(1, 40, 1, 40),
+        Position          = UDim2.new(0, -20, 0, -10),
         BackgroundTransparency = 1,
-        Image            = "rbxassetid://6014261993",
-        ImageColor3      = Color3.fromRGB(0, 0, 0),
+        Image             = "rbxassetid://6014261993",
+        ImageColor3       = Color3.fromRGB(0, 0, 0),
         ImageTransparency = 0.5,
-        ScaleType        = Enum.ScaleType.Slice,
-        SliceCenter      = Rect.new(49, 49, 450, 450),
-        ZIndex           = 0,
-        Parent           = root,
+        ScaleType         = Enum.ScaleType.Slice,
+        SliceCenter       = Rect.new(49, 49, 450, 450),
+        ZIndex            = 0,
+        Parent            = root,
     })
 
     -- ── Title bar ──────────────────────────────────────────
@@ -342,7 +327,7 @@ function Library:CreateWindow(options)
         Parent           = root,
     }, { makeCorner(14) })
 
-    -- fix bottom corners of title bar
+    -- Cover bottom corners of title bar
     create("Frame", {
         Size             = UDim2.new(1, 0, 0, 14),
         Position         = UDim2.new(0, 0, 1, -14),
@@ -353,9 +338,9 @@ function Library:CreateWindow(options)
 
     -- Logo area
     local logoFrame = create("Frame", {
-        Size             = UDim2.new(0, tabWidth, 1, 0),
+        Size                   = UDim2.new(0, tabWidth, 1, 0),
         BackgroundTransparency = 1,
-        Parent           = titleBar,
+        Parent                 = titleBar,
     })
 
     local logoIcon = create("Frame", {
@@ -367,78 +352,78 @@ function Library:CreateWindow(options)
     makeGradient(Theme.Accent, Theme.AccentLight, 135).Parent = logoIcon
 
     create("TextLabel", {
-        Size             = UDim2.new(1, 0, 1, 0),
+        Size                   = UDim2.new(1, 0, 1, 0),
         BackgroundTransparency = 1,
-        Text             = "J",
-        TextColor3       = Theme.White,
-        TextSize         = 15,
-        Font             = Enum.Font.GothamBold,
-        Parent           = logoIcon,
+        Text                   = "J",
+        TextColor3             = Theme.White,
+        TextSize               = 15,
+        Font                   = Enum.Font.GothamBold,
+        Parent                 = logoIcon,
     })
 
     create("TextLabel", {
-        Size             = UDim2.new(0, tabWidth - 60, 0, 18),
-        Position         = UDim2.new(0, 50, 0.5, -18),
+        Size               = UDim2.new(0, tabWidth - 60, 0, 18),
+        Position           = UDim2.new(0, 50, 0.5, -18),
         BackgroundTransparency = 1,
-        Text             = title,
-        TextColor3       = Theme.Text,
-        TextSize         = 14,
-        Font             = Enum.Font.GothamBold,
-        TextXAlignment   = Enum.TextXAlignment.Left,
-        Parent           = logoFrame,
+        Text               = title,
+        TextColor3         = Theme.Text,
+        TextSize           = 14,
+        Font               = Enum.Font.GothamBold,
+        TextXAlignment     = Enum.TextXAlignment.Left,
+        Parent             = logoFrame,
     })
     create("TextLabel", {
-        Size             = UDim2.new(0, tabWidth - 60, 0, 14),
-        Position         = UDim2.new(0, 50, 0.5, 2),
+        Size               = UDim2.new(0, tabWidth - 60, 0, 14),
+        Position           = UDim2.new(0, 50, 0.5, 2),
         BackgroundTransparency = 1,
-        Text             = subtitle,
-        TextColor3       = Theme.TextMuted,
-        TextSize         = 10,
-        Font             = Enum.Font.Gotham,
-        TextXAlignment   = Enum.TextXAlignment.Left,
-        Parent           = logoFrame,
+        Text               = subtitle,
+        TextColor3         = Theme.TextMuted,
+        TextSize           = 10,
+        Font               = Enum.Font.Gotham,
+        TextXAlignment     = Enum.TextXAlignment.Left,
+        Parent             = logoFrame,
     })
 
-    -- Separator
+    -- Separator between logo and tab buttons
     create("Frame", {
-        Size             = UDim2.new(0, 1, 0.6, 0),
-        Position         = UDim2.new(0, tabWidth, 0.2, 0),
+        Size            = UDim2.new(0, 1, 0.6, 0),
+        Position        = UDim2.new(0, tabWidth, 0.2, 0),
         BackgroundColor3 = Theme.Border,
-        BorderSizePixel  = 0,
-        Parent           = titleBar,
+        BorderSizePixel = 0,
+        Parent          = titleBar,
     })
 
-    -- Tab buttons row in title bar
+    -- Tab buttons row
     local tabButtonHolder = create("Frame", {
-        Name             = "TabButtons",
-        Size             = UDim2.new(1, -(tabWidth + 80), 1, 0),
-        Position         = UDim2.new(0, tabWidth + 8, 0, 0),
+        Name                   = "TabButtons",
+        Size                   = UDim2.new(1, -(tabWidth + 80), 1, 0),
+        Position               = UDim2.new(0, tabWidth + 8, 0, 0),
         BackgroundTransparency = 1,
-        Parent           = titleBar,
+        Parent                 = titleBar,
     })
     create("UIListLayout", {
-        FillDirection    = Enum.FillDirection.Horizontal,
-        SortOrder        = Enum.SortOrder.LayoutOrder,
-        Padding          = UDim.new(0, 4),
-        VerticalAlignment= Enum.VerticalAlignment.Center,
-        Parent           = tabButtonHolder,
+        FillDirection     = Enum.FillDirection.Horizontal,
+        SortOrder         = Enum.SortOrder.LayoutOrder,
+        Padding           = UDim.new(0, 4),
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+        Parent            = tabButtonHolder,
     })
     create("UIPadding", { PaddingLeft = UDim.new(0, 4), Parent = tabButtonHolder })
 
-    -- Window controls
+    -- Window controls (minimize / maximize / close)
     local controls = create("Frame", {
-        Size             = UDim2.new(0, 72, 1, 0),
-        Position         = UDim2.new(1, -72, 0, 0),
+        Size                   = UDim2.new(0, 72, 1, 0),
+        Position               = UDim2.new(1, -72, 0, 0),
         BackgroundTransparency = 1,
-        Parent           = titleBar,
+        Parent                 = titleBar,
     })
     create("UIListLayout", {
-        FillDirection    = Enum.FillDirection.Horizontal,
-        SortOrder        = Enum.SortOrder.LayoutOrder,
-        Padding          = UDim.new(0, 6),
-        VerticalAlignment= Enum.VerticalAlignment.Center,
+        FillDirection       = Enum.FillDirection.Horizontal,
+        SortOrder           = Enum.SortOrder.LayoutOrder,
+        Padding             = UDim.new(0, 6),
+        VerticalAlignment   = Enum.VerticalAlignment.Center,
         HorizontalAlignment = Enum.HorizontalAlignment.Center,
-        Parent           = controls,
+        Parent              = controls,
     })
 
     local function makeCtrlBtn(color, callback)
@@ -453,68 +438,41 @@ function Library:CreateWindow(options)
         return btn
     end
 
-    -- Minimize
     makeCtrlBtn(Color3.fromRGB(245, 166, 35), function()
         local body = root:FindFirstChild("Body")
-        if body then
-            body.Visible = not body.Visible
-        end
+        if body then body.Visible = not body.Visible end
     end)
-    -- Maximize (placeholder)
     makeCtrlBtn(Color3.fromRGB(39, 201, 63), function() end)
-    -- Close
     makeCtrlBtn(Color3.fromRGB(255, 95, 87), function()
         tween(root, { Size = UDim2.new(0, 580, 0, 0) }, 0.2)
         task.wait(0.22)
-        root.Visible = false
+        root.Visible  = false
         Library._open = false
-        Library:Notify({ Title = title .. " Closed", Message = "Press " .. tostring(keybind.Name) .. " to reopen.", Type = "Warning", Duration = 4 })
+        Library:Notify({
+            Title    = title .. " Closed",
+            Message  = "Press " .. tostring(keybind.Name) .. " to reopen.",
+            Type     = "Warning",
+            Duration = 4,
+        })
     end)
 
-    -- ── Body (sidebar + content) ───────────────────────────
+    -- ── Body (full-width content, no sidebar) ──────────────
     local body = create("Frame", {
-        Name             = "Body",
-        Size             = UDim2.new(1, 0, 1, -82),
-        Position         = UDim2.new(0, 0, 0, 48),
+        Name                   = "Body",
+        Size                   = UDim2.new(1, 0, 1, -82),
+        Position               = UDim2.new(0, 0, 0, 48),
         BackgroundTransparency = 1,
-        Parent           = root,
+        Parent                 = root,
     })
 
-    -- Sidebar
-    local sidebar = create("ScrollingFrame", {
-        Name             = "Sidebar",
-        Size             = UDim2.new(0, tabWidth, 1, 0),
-        BackgroundColor3 = Theme.Background,
-        BorderSizePixel  = 0,
-        ScrollBarThickness = 0,
-        CanvasSize       = UDim2.new(0, 0, 0, 0),
-        AutomaticCanvasSize = Enum.AutomaticSize.Y,
-        Parent           = body,
-    })
-    create("UIListLayout", {
-        SortOrder        = Enum.SortOrder.LayoutOrder,
-        Padding          = UDim.new(0, 2),
-        Parent           = sidebar,
-    })
-    create("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8), Parent = sidebar })
-
-    -- Content area
+    -- Content area fills the entire body
     local contentHolder = create("Frame", {
-        Name             = "ContentHolder",
-        Size             = UDim2.new(1, -tabWidth, 1, 0),
-        Position         = UDim2.new(0, tabWidth, 0, 0),
+        Name                   = "ContentHolder",
+        Size                   = UDim2.new(1, 0, 1, 0),
+        Position               = UDim2.new(0, 0, 0, 0),
         BackgroundTransparency = 1,
-        ClipsDescendants = true,
-        Parent           = body,
-    })
-
-    -- Separator between sidebar and content
-    create("Frame", {
-        Size             = UDim2.new(0, 1, 1, 0),
-        Position         = UDim2.new(0, tabWidth, 0, 0),
-        BackgroundColor3 = Theme.Border,
-        BorderSizePixel  = 0,
-        Parent           = body,
+        ClipsDescendants       = true,
+        Parent                 = body,
     })
 
     -- ── Footer ─────────────────────────────────────────────
@@ -534,16 +492,16 @@ function Library:CreateWindow(options)
     })
 
     create("TextLabel", {
-        Size             = UDim2.new(1, 0, 1, 0),
+        Size                   = UDim2.new(1, 0, 1, 0),
         BackgroundTransparency = 1,
-        Text             = "Press  " .. tostring(keybind.Name) .. "  to toggle  •  " .. title .. " by Jonas",
-        TextColor3       = Theme.TextMuted,
-        TextSize         = 11,
-        Font             = Enum.Font.Gotham,
-        Parent           = footer,
+        Text                   = "Press  " .. tostring(keybind.Name) .. "  to toggle  •  " .. title .. " by Jonas",
+        TextColor3             = Theme.TextMuted,
+        TextSize               = 11,
+        Font                   = Enum.Font.Gotham,
+        Parent                 = footer,
     })
 
-    -- top accent line on root
+    -- Top accent line
     local accentLine = create("Frame", {
         Size             = UDim2.new(1, -80, 0, 2),
         Position         = UDim2.new(0, 40, 0, 0),
@@ -597,78 +555,48 @@ function Library:CreateWindow(options)
         _root            = root,
         _tabButtonHolder = tabButtonHolder,
         _contentHolder   = contentHolder,
-        _sidebar         = sidebar,
         _activeTab       = nil,
         _tabs            = {},
     }
 
     function Window:AddTab(name)
         local tab = {
-            _sections    = {},
-            _sideItems   = {},   -- sidebar nav buttons belonging to this tab
-            _name        = name,
-            _window      = self,
+            _sections = {},
+            _name     = name,
+            _window   = self,
         }
 
-        -- Tab button in top bar
+        -- Tab button in title bar
         local btn = create("TextButton", {
-            Size             = UDim2.new(0, 0, 0, 28),
-            AutomaticSize    = Enum.AutomaticSize.X,
-            BackgroundColor3 = Theme.Surface2,
+            Size               = UDim2.new(0, 0, 0, 28),
+            AutomaticSize      = Enum.AutomaticSize.X,
+            BackgroundColor3   = Theme.Surface2,
             BackgroundTransparency = 1,
-            Text             = name,
-            TextColor3       = Theme.TextMuted,
-            TextSize         = 12,
-            Font             = Enum.Font.GothamSemibold,
-            AutoButtonColor  = false,
-            LayoutOrder      = #self._tabs + 1,
-            Parent           = self._tabButtonHolder,
+            Text               = name,
+            TextColor3         = Theme.TextMuted,
+            TextSize           = 12,
+            Font               = Enum.Font.GothamSemibold,
+            AutoButtonColor    = false,
+            LayoutOrder        = #self._tabs + 1,
+            Parent             = self._tabButtonHolder,
         }, { makeCorner(6) })
         makePadding(0, 0, 10, 10).Parent = btn
 
-        -- Each tab gets its own sidebar container so items don't bleed across tabs
-        local sideGroup = create("Frame", {
-            Size             = UDim2.new(1, 0, 0, 0),
-            AutomaticSize    = Enum.AutomaticSize.Y,
+        -- Scrollable content frame for this tab
+        local contentScroll = create("ScrollingFrame", {
+            Size                = UDim2.new(1, 0, 1, 0),
             BackgroundTransparency = 1,
-            LayoutOrder      = #self._tabs + 1,
-            Visible          = false,
-            Parent           = sidebar,
+            ScrollBarThickness  = 3,
+            ScrollBarImageColor3 = Theme.Border,
+            CanvasSize          = UDim2.new(0, 0, 0, 0),
+            AutomaticCanvasSize = Enum.AutomaticSize.Y,
+            Visible             = false,
+            Parent              = contentHolder,
         })
         create("UIListLayout", {
             SortOrder = Enum.SortOrder.LayoutOrder,
-            Padding   = UDim.new(0, 2),
-            Parent    = sideGroup,
-        })
-
-        -- Tab label at top of its sidebar group
-        create("TextLabel", {
-            Size             = UDim2.new(1, 0, 0, 22),
-            BackgroundTransparency = 1,
-            Text             = string.upper(name),
-            TextColor3       = Theme.TextDim,
-            TextSize         = 9,
-            Font             = Enum.Font.GothamBold,
-            TextXAlignment   = Enum.TextXAlignment.Left,
-            LayoutOrder      = 0,
-            Parent           = sideGroup,
-        }, { makePadding(6, 2, 16, 8) })
-
-        -- Content scroll frame for this tab
-        local contentScroll = create("ScrollingFrame", {
-            Size             = UDim2.new(1, 0, 1, 0),
-            BackgroundTransparency = 1,
-            ScrollBarThickness = 3,
-            ScrollBarImageColor3 = Theme.Border,
-            CanvasSize       = UDim2.new(0, 0, 0, 0),
-            AutomaticCanvasSize = Enum.AutomaticSize.Y,
-            Visible          = false,
-            Parent           = contentHolder,
-        })
-        create("UIListLayout", {
-            SortOrder  = Enum.SortOrder.LayoutOrder,
-            Padding    = UDim.new(0, 6),
-            Parent     = contentScroll,
+            Padding   = UDim.new(0, 6),
+            Parent    = contentScroll,
         })
         create("UIPadding", {
             PaddingTop    = UDim.new(0, 10),
@@ -678,73 +606,38 @@ function Library:CreateWindow(options)
             Parent        = contentScroll,
         })
 
-        tab._btn       = btn
-        tab._content   = contentScroll
-        tab._sideGroup = sideGroup
+        tab._btn     = btn
+        tab._content = contentScroll
 
-        -- activate() scoped correctly per tab via upvalue
         local function activate()
             for _, t in ipairs(self._tabs) do
                 t._content.Visible            = false
                 t._btn.BackgroundTransparency = 1
                 t._btn.TextColor3             = Theme.TextMuted
-                t._sideGroup.Visible          = false
             end
             contentScroll.Visible        = true
             btn.BackgroundTransparency   = 0
             btn.TextColor3               = Theme.Text
-            sideGroup.Visible            = true
             self._activeTab              = tab
         end
 
         tab._activate = activate
         btn.MouseButton1Click:Connect(activate)
-
         table.insert(self._tabs, tab)
-
-        -- auto-activate first tab
         if #self._tabs == 1 then activate() end
 
-        -- ── Section ───────────────────────────────────────────
+        -- ── Section ─────────────────────────────────────────
         function tab:AddSection(sectionName)
             local section = { _items = {} }
+            local order   = (#self._sections + 1) * 10
 
-            local order = (#self._sections + 1) * 10
-
-            -- Sidebar nav item — parented to THIS tab's sideGroup
-            local sideItem = create("TextButton", {
-                Size             = UDim2.new(1, 0, 0, 32),
-                BackgroundColor3 = Theme.Accent,
-                BackgroundTransparency = 1,
-                Text             = sectionName,
-                TextColor3       = Theme.TextMuted,
-                TextSize         = 12,
-                Font             = Enum.Font.Gotham,
-                TextXAlignment   = Enum.TextXAlignment.Left,
-                AutoButtonColor  = false,
-                LayoutOrder      = order,
-                Parent           = sideGroup,
-            }, { makePadding(0, 0, 16, 8) })
-
-            -- left accent bar (hidden by default)
-            local sideAccent = create("Frame", {
-                Size             = UDim2.new(0, 2, 0.6, 0),
-                Position         = UDim2.new(0, 0, 0.2, 0),
-                BackgroundColor3 = Theme.Accent,
-                BorderSizePixel  = 0,
-                Visible          = false,
-                Parent           = sideItem,
-            }, { makeCorner(2) })
-
-            table.insert(self._sideItems, { item = sideItem, accent = sideAccent })
-
-            -- Section card in content
+            -- Section card
             local card = create("Frame", {
-                Size             = UDim2.new(1, 0, 0, 0),
-                AutomaticSize    = Enum.AutomaticSize.Y,
-                BackgroundColor3 = Theme.Surface2,
-                LayoutOrder      = order,
-                Parent           = contentScroll,
+                Size              = UDim2.new(1, 0, 0, 0),
+                AutomaticSize     = Enum.AutomaticSize.Y,
+                BackgroundColor3  = Theme.Surface2,
+                LayoutOrder       = order,
+                Parent            = contentScroll,
             }, { makeCorner(10), makeStroke(Theme.Border) })
 
             -- Top accent line on card
@@ -759,23 +652,23 @@ function Library:CreateWindow(options)
 
             -- Section title
             create("TextLabel", {
-                Size             = UDim2.new(1, -20, 0, 28),
-                Position         = UDim2.new(0, 10, 0, 4),
+                Size               = UDim2.new(1, -20, 0, 28),
+                Position           = UDim2.new(0, 10, 0, 4),
                 BackgroundTransparency = 1,
-                Text             = string.upper(sectionName),
-                TextColor3       = Theme.TextMuted,
-                TextSize         = 9,
-                Font             = Enum.Font.GothamBold,
-                TextXAlignment   = Enum.TextXAlignment.Left,
-                Parent           = card,
+                Text               = string.upper(sectionName),
+                TextColor3         = Theme.TextMuted,
+                TextSize           = 9,
+                Font               = Enum.Font.GothamBold,
+                TextXAlignment     = Enum.TextXAlignment.Left,
+                Parent             = card,
             })
 
             local itemHolder = create("Frame", {
-                Size             = UDim2.new(1, -16, 0, 0),
-                AutomaticSize    = Enum.AutomaticSize.Y,
-                Position         = UDim2.new(0, 8, 0, 30),
+                Size              = UDim2.new(1, -16, 0, 0),
+                AutomaticSize     = Enum.AutomaticSize.Y,
+                Position          = UDim2.new(0, 8, 0, 30),
                 BackgroundTransparency = 1,
-                Parent           = card,
+                Parent            = card,
             })
             create("UIListLayout", {
                 SortOrder = Enum.SortOrder.LayoutOrder,
@@ -784,7 +677,7 @@ function Library:CreateWindow(options)
             })
             create("UIPadding", { PaddingBottom = UDim.new(0, 8), Parent = itemHolder })
 
-
+            table.insert(self._sections, section)
 
             -- ──────────────────────────────────────────────────
             --  Component builders
@@ -801,6 +694,8 @@ function Library:CreateWindow(options)
             end
 
             -- ── Toggle ────────────────────────────────────────
+            --  FIX #1: row height auto-sizes; label and sub positions
+            --  are computed so they actually centre properly.
             function section:AddToggle(id, opts)
                 opts = opts or {}
                 local label    = opts.Label    or id
@@ -808,35 +703,48 @@ function Library:CreateWindow(options)
                 local default  = opts.Default  or false
                 local callback = opts.Callback or function() end
                 local value    = default
+                local hasSub   = sublabel ~= ""
+
+                -- Height: 46 with sub-description, 38 without
+                local rowH = hasSub and 46 or 38
 
                 local row = rowFrame()
-                row.Size  = UDim2.new(1, 0, 0, 46)
+                row.AutomaticSize = Enum.AutomaticSize.None
+                row.Size = UDim2.new(1, 0, 0, rowH)
 
+                -- Main label
+                -- With sub: label sits at Y=8 (top quarter)
+                -- Without sub: label is vertically centred in the row
+                local labelY = hasSub and 8 or (rowH / 2 - 9)
                 create("TextLabel", {
-                    Size             = UDim2.new(1, -60, 0, 18),
-                    Position         = UDim2.new(0, 10, 0, 8),
+                    Size               = UDim2.new(1, -60, 0, 18),
+                    Position           = UDim2.new(0, 10, 0, labelY),
                     BackgroundTransparency = 1,
-                    Text             = label,
-                    TextColor3       = Theme.Text,
-                    TextSize         = 13,
-                    Font             = Enum.Font.GothamSemibold,
-                    TextXAlignment   = Enum.TextXAlignment.Left,
-                    Parent           = row,
+                    Text               = label,
+                    TextColor3         = Theme.Text,
+                    TextSize           = 13,
+                    Font               = Enum.Font.GothamSemibold,
+                    TextXAlignment     = Enum.TextXAlignment.Left,
+                    Parent             = row,
                 })
-                if sublabel ~= "" then
+
+                -- Sub-description (only when provided)
+                if hasSub then
                     create("TextLabel", {
-                        Size             = UDim2.new(1, -60, 0, 14),
-                        Position         = UDim2.new(0, 10, 0, 26),
+                        Size               = UDim2.new(1, -60, 0, 14),
+                        Position           = UDim2.new(0, 10, 0, 26),
                         BackgroundTransparency = 1,
-                        Text             = sublabel,
-                        TextColor3       = Theme.TextMuted,
-                        TextSize         = 10,
-                        Font             = Enum.Font.Gotham,
-                        TextXAlignment   = Enum.TextXAlignment.Left,
-                        Parent           = row,
+                        Text               = sublabel,
+                        TextColor3         = Theme.TextMuted,
+                        TextSize           = 10,
+                        Font               = Enum.Font.Gotham,
+                        TextXAlignment     = Enum.TextXAlignment.Left,
+                        TextWrapped        = true,
+                        Parent             = row,
                     })
                 end
 
+                -- Toggle track
                 local track = create("Frame", {
                     Size             = UDim2.new(0, 40, 0, 22),
                     Position         = UDim2.new(1, -50, 0.5, -11),
@@ -846,7 +754,9 @@ function Library:CreateWindow(options)
 
                 local thumb = create("Frame", {
                     Size             = UDim2.new(0, 16, 0, 16),
-                    Position         = value and UDim2.new(0, 20, 0.5, -8) or UDim2.new(0, 2, 0.5, -8),
+                    Position         = value
+                        and UDim2.new(0, 20, 0.5, -8)
+                        or  UDim2.new(0, 2,  0.5, -8),
                     BackgroundColor3 = Theme.White,
                     Parent           = track,
                 }, { makeCorner(8) })
@@ -854,20 +764,25 @@ function Library:CreateWindow(options)
                 local function setToggle(state, silent)
                     value = state
                     tween(track, { BackgroundColor3 = state and Theme.Accent or Theme.Surface3 }, 0.18)
-                    tween(thumb, { Position = state and UDim2.new(0, 20, 0.5, -8) or UDim2.new(0, 2, 0.5, -8) }, 0.18)
+                    tween(thumb, {
+                        Position = state
+                            and UDim2.new(0, 20, 0.5, -8)
+                            or  UDim2.new(0, 2,  0.5, -8)
+                    }, 0.18)
                     if not silent then callback(state) end
                 end
 
                 local btn = create("TextButton", {
-                    Size             = UDim2.new(1, 0, 1, 0),
+                    Size                   = UDim2.new(1, 0, 1, 0),
                     BackgroundTransparency = 1,
-                    Text             = "",
-                    Parent           = row,
+                    Text                   = "",
+                    Parent                 = row,
                 })
                 btn.MouseButton1Click:Connect(function() setToggle(not value) end)
                 setToggle(default, true)
 
-                table.insert(section._items, { id = id, type = "Toggle", get = function() return value end, set = setToggle })
+                table.insert(section._items, { id = id, type = "Toggle",
+                    get = function() return value end, set = setToggle })
                 return { Set = setToggle, Get = function() return value end }
             end
 
@@ -883,34 +798,35 @@ function Library:CreateWindow(options)
                 local value    = default
 
                 local row = rowFrame()
-                row.Size  = UDim2.new(1, 0, 0, 52)
+                row.AutomaticSize = Enum.AutomaticSize.None
+                row.Size = UDim2.new(1, 0, 0, 52)
 
                 local header = create("Frame", {
-                    Size             = UDim2.new(1, -16, 0, 20),
-                    Position         = UDim2.new(0, 8, 0, 8),
+                    Size                   = UDim2.new(1, -16, 0, 20),
+                    Position               = UDim2.new(0, 8, 0, 8),
                     BackgroundTransparency = 1,
-                    Parent           = row,
+                    Parent                 = row,
                 })
                 create("TextLabel", {
-                    Size             = UDim2.new(0.7, 0, 1, 0),
+                    Size                   = UDim2.new(0.7, 0, 1, 0),
                     BackgroundTransparency = 1,
-                    Text             = label,
-                    TextColor3       = Theme.Text,
-                    TextSize         = 12,
-                    Font             = Enum.Font.GothamSemibold,
-                    TextXAlignment   = Enum.TextXAlignment.Left,
-                    Parent           = header,
+                    Text                   = label,
+                    TextColor3             = Theme.Text,
+                    TextSize               = 12,
+                    Font                   = Enum.Font.GothamSemibold,
+                    TextXAlignment         = Enum.TextXAlignment.Left,
+                    Parent                 = header,
                 })
                 local valLabel = create("TextLabel", {
-                    Size             = UDim2.new(0.3, 0, 1, 0),
-                    Position         = UDim2.new(0.7, 0, 0, 0),
+                    Size                   = UDim2.new(0.3, 0, 1, 0),
+                    Position               = UDim2.new(0.7, 0, 0, 0),
                     BackgroundTransparency = 1,
-                    Text             = tostring(default) .. suffix,
-                    TextColor3       = Theme.AccentLight,
-                    TextSize         = 12,
-                    Font             = Enum.Font.GothamBold,
-                    TextXAlignment   = Enum.TextXAlignment.Right,
-                    Parent           = header,
+                    Text                   = tostring(default) .. suffix,
+                    TextColor3             = Theme.AccentLight,
+                    TextSize               = 12,
+                    Font                   = Enum.Font.GothamBold,
+                    TextXAlignment         = Enum.TextXAlignment.Right,
+                    Parent                 = header,
                 })
 
                 local track = create("Frame", {
@@ -937,12 +853,12 @@ function Library:CreateWindow(options)
 
                 local sliding = false
                 local function updateSlider(x)
-                    local trackX    = track.AbsolutePosition.X
-                    local trackW    = track.AbsoluteSize.X
-                    local pct       = math.clamp((x - trackX) / trackW, 0, 1)
-                    value           = math.round(min + pct * (max - min))
-                    valLabel.Text   = tostring(value) .. suffix
-                    tween(fill,   { Size = UDim2.new(pct, 0, 1, 0) }, 0.05)
+                    local trackX  = track.AbsolutePosition.X
+                    local trackW  = track.AbsoluteSize.X
+                    local pct     = math.clamp((x - trackX) / trackW, 0, 1)
+                    value         = math.round(min + pct * (max - min))
+                    valLabel.Text = tostring(value) .. suffix
+                    tween(fill,   { Size     = UDim2.new(pct, 0, 1, 0) }, 0.05)
                     tween(thumb2, { Position = UDim2.new(pct, 0, 0.5, 0) }, 0.05)
                     callback(value)
                 end
@@ -974,6 +890,7 @@ function Library:CreateWindow(options)
                 style    = style    or "Primary"
 
                 local row = rowFrame()
+                row.AutomaticSize = Enum.AutomaticSize.None
                 row.Size  = UDim2.new(1, 0, 0, 38)
                 row.BackgroundTransparency = 1
                 row:ClearAllChildren()
@@ -1015,38 +932,39 @@ function Library:CreateWindow(options)
             -- ── TextInput ─────────────────────────────────────
             function section:AddInput(id, opts)
                 opts = opts or {}
-                local label      = opts.Label       or id
-                local placeholder= opts.Placeholder or "Type here..."
-                local callback   = opts.Callback    or function() end
+                local label       = opts.Label       or id
+                local placeholder = opts.Placeholder or "Type here..."
+                local callback    = opts.Callback    or function() end
 
                 local row = rowFrame()
-                row.Size  = UDim2.new(1, 0, 0, 58)
+                row.AutomaticSize = Enum.AutomaticSize.None
+                row.Size = UDim2.new(1, 0, 0, 58)
 
                 create("TextLabel", {
-                    Size             = UDim2.new(1, -16, 0, 16),
-                    Position         = UDim2.new(0, 8, 0, 6),
+                    Size               = UDim2.new(1, -16, 0, 16),
+                    Position           = UDim2.new(0, 8, 0, 6),
                     BackgroundTransparency = 1,
-                    Text             = label,
-                    TextColor3       = Theme.TextMuted,
-                    TextSize         = 10,
-                    Font             = Enum.Font.GothamBold,
-                    TextXAlignment   = Enum.TextXAlignment.Left,
-                    Parent           = row,
+                    Text               = label,
+                    TextColor3         = Theme.TextMuted,
+                    TextSize           = 10,
+                    Font               = Enum.Font.GothamBold,
+                    TextXAlignment     = Enum.TextXAlignment.Left,
+                    Parent             = row,
                 })
 
                 local box = create("TextBox", {
-                    Size             = UDim2.new(1, -16, 0, 28),
-                    Position         = UDim2.new(0, 8, 0, 24),
-                    BackgroundColor3 = Theme.Surface,
-                    PlaceholderText  = placeholder,
-                    PlaceholderColor3= Theme.TextDim,
-                    Text             = "",
-                    TextColor3       = Theme.Text,
-                    TextSize         = 12,
-                    Font             = Enum.Font.Gotham,
-                    TextXAlignment   = Enum.TextXAlignment.Left,
-                    ClearTextOnFocus = false,
-                    Parent           = row,
+                    Size              = UDim2.new(1, -16, 0, 28),
+                    Position          = UDim2.new(0, 8, 0, 24),
+                    BackgroundColor3  = Theme.Surface,
+                    PlaceholderText   = placeholder,
+                    PlaceholderColor3 = Theme.TextDim,
+                    Text              = "",
+                    TextColor3        = Theme.Text,
+                    TextSize          = 12,
+                    Font              = Enum.Font.Gotham,
+                    TextXAlignment    = Enum.TextXAlignment.Left,
+                    ClearTextOnFocus  = false,
+                    Parent            = row,
                 }, { makeCorner(6), makeStroke(Theme.Border), makePadding(0, 0, 8, 8) })
 
                 box.Focused:Connect(function()
@@ -1072,11 +990,11 @@ function Library:CreateWindow(options)
                 local open     = false
 
                 local container = create("Frame", {
-                    Size             = UDim2.new(1, 0, 0, 0),
-                    AutomaticSize    = Enum.AutomaticSize.Y,
+                    Size                   = UDim2.new(1, 0, 0, 0),
+                    AutomaticSize          = Enum.AutomaticSize.Y,
                     BackgroundTransparency = 1,
-                    LayoutOrder      = #section._items,
-                    Parent           = itemHolder,
+                    LayoutOrder            = #section._items,
+                    Parent                 = itemHolder,
                 })
                 create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Parent = container })
 
@@ -1088,38 +1006,38 @@ function Library:CreateWindow(options)
                 }, { makeCorner(7), makeStroke(Theme.Border) })
 
                 create("TextLabel", {
-                    Size             = UDim2.new(0.5, 0, 1, 0),
-                    Position         = UDim2.new(0, 10, 0, 0),
+                    Size               = UDim2.new(0.5, 0, 1, 0),
+                    Position           = UDim2.new(0, 10, 0, 0),
                     BackgroundTransparency = 1,
-                    Text             = label,
-                    TextColor3       = Theme.Text,
-                    TextSize         = 12,
-                    Font             = Enum.Font.GothamSemibold,
-                    TextXAlignment   = Enum.TextXAlignment.Left,
-                    Parent           = row,
+                    Text               = label,
+                    TextColor3         = Theme.Text,
+                    TextSize           = 12,
+                    Font               = Enum.Font.GothamSemibold,
+                    TextXAlignment     = Enum.TextXAlignment.Left,
+                    Parent             = row,
                 })
 
                 local selLabel = create("TextLabel", {
-                    Size             = UDim2.new(0.45, -28, 1, 0),
-                    Position         = UDim2.new(0.5, 0, 0, 0),
+                    Size               = UDim2.new(0.45, -28, 1, 0),
+                    Position           = UDim2.new(0.5, 0, 0, 0),
                     BackgroundTransparency = 1,
-                    Text             = selected,
-                    TextColor3       = Theme.AccentLight,
-                    TextSize         = 12,
-                    Font             = Enum.Font.Gotham,
-                    TextXAlignment   = Enum.TextXAlignment.Right,
-                    Parent           = row,
+                    Text               = selected,
+                    TextColor3         = Theme.AccentLight,
+                    TextSize           = 12,
+                    Font               = Enum.Font.Gotham,
+                    TextXAlignment     = Enum.TextXAlignment.Right,
+                    Parent             = row,
                 })
 
                 local arrow = create("TextLabel", {
-                    Size             = UDim2.new(0, 20, 1, 0),
-                    Position         = UDim2.new(1, -24, 0, 0),
+                    Size               = UDim2.new(0, 20, 1, 0),
+                    Position           = UDim2.new(1, -24, 0, 0),
                     BackgroundTransparency = 1,
-                    Text             = "v",
-                    TextColor3       = Theme.TextMuted,
-                    TextSize         = 10,
-                    Font             = Enum.Font.GothamBold,
-                    Parent           = row,
+                    Text               = "v",
+                    TextColor3         = Theme.TextMuted,
+                    TextSize           = 10,
+                    Font               = Enum.Font.GothamBold,
+                    Parent             = row,
                 })
 
                 local dropFrame = create("Frame", {
@@ -1132,33 +1050,47 @@ function Library:CreateWindow(options)
                 }, { makeCorner(7), makeStroke(Theme.Border) })
 
                 local dropList = create("Frame", {
-                    Size             = UDim2.new(1, 0, 0, 0),
-                    AutomaticSize    = Enum.AutomaticSize.Y,
+                    Size                   = UDim2.new(1, 0, 0, 0),
+                    AutomaticSize          = Enum.AutomaticSize.Y,
                     BackgroundTransparency = 1,
-                    Parent           = dropFrame,
+                    Parent                 = dropFrame,
                 })
-                create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 2), Parent = dropList })
-                create("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4), Parent = dropList })
+                create("UIListLayout", {
+                    SortOrder = Enum.SortOrder.LayoutOrder,
+                    Padding   = UDim.new(0, 2),
+                    Parent    = dropList,
+                })
+                create("UIPadding", {
+                    PaddingTop    = UDim.new(0, 4),
+                    PaddingBottom = UDim.new(0, 4),
+                    PaddingLeft   = UDim.new(0, 4),
+                    PaddingRight  = UDim.new(0, 4),
+                    Parent        = dropList,
+                })
 
                 for i, item in ipairs(items) do
                     local opt = create("TextButton", {
-                        Size             = UDim2.new(1, 0, 0, 28),
-                        BackgroundColor3 = Theme.Surface2,
+                        Size               = UDim2.new(1, 0, 0, 28),
+                        BackgroundColor3   = Theme.Surface2,
                         BackgroundTransparency = 1,
-                        Text             = item,
-                        TextColor3       = Theme.TextMuted,
-                        TextSize         = 12,
-                        Font             = Enum.Font.Gotham,
-                        AutoButtonColor  = false,
-                        LayoutOrder      = i,
-                        Parent           = dropList,
+                        Text               = item,
+                        TextColor3         = Theme.TextMuted,
+                        TextSize           = 12,
+                        Font               = Enum.Font.Gotham,
+                        AutoButtonColor    = false,
+                        LayoutOrder        = i,
+                        Parent             = dropList,
                     }, { makeCorner(5) })
-                    opt.MouseEnter:Connect(function() tween(opt, { BackgroundTransparency = 0, TextColor3 = Theme.Text }, 0.1) end)
-                    opt.MouseLeave:Connect(function() tween(opt, { BackgroundTransparency = 1, TextColor3 = Theme.TextMuted }, 0.1) end)
+                    opt.MouseEnter:Connect(function()
+                        tween(opt, { BackgroundTransparency = 0, TextColor3 = Theme.Text }, 0.1)
+                    end)
+                    opt.MouseLeave:Connect(function()
+                        tween(opt, { BackgroundTransparency = 1, TextColor3 = Theme.TextMuted }, 0.1)
+                    end)
                     opt.MouseButton1Click:Connect(function()
-                        selected       = item
-                        selLabel.Text  = item
-                        open           = false
+                        selected          = item
+                        selLabel.Text     = item
+                        open              = false
                         dropFrame.Visible = false
                         tween(arrow, { Rotation = 0 }, 0.15)
                         callback(item)
@@ -1177,35 +1109,42 @@ function Library:CreateWindow(options)
                     else
                         tween(dropFrame, { Size = UDim2.new(1, 0, 0, 0) }, 0.18)
                         tween(arrow, { Rotation = 0 }, 0.15)
-                        task.delay(0.2, function() if not open then dropFrame.Visible = false end end)
+                        task.delay(0.2, function()
+                            if not open then dropFrame.Visible = false end
+                        end)
                     end
                 end
 
                 create("TextButton", {
-                    Size             = UDim2.new(1, 0, 1, 0),
+                    Size                   = UDim2.new(1, 0, 1, 0),
                     BackgroundTransparency = 1,
-                    Text             = "",
-                    Parent           = row,
+                    Text                   = "",
+                    Parent                 = row,
                 }).MouseButton1Click:Connect(toggleDrop)
 
                 table.insert(section._items, { id = id, type = "Dropdown" })
                 return { Get = function() return selected end }
             end
 
-            -- ── Label ─────────────────────────────────────────
+            -- ── Label (FIX #3: now returns { Set, Get }) ──────
             function section:AddLabel(text)
-                create("TextLabel", {
-                    Size             = UDim2.new(1, -16, 0, 24),
+                local lbl = create("TextLabel", {
+                    Size               = UDim2.new(1, -16, 0, 24),
                     BackgroundTransparency = 1,
-                    Text             = text,
-                    TextColor3       = Theme.TextMuted,
-                    TextSize         = 11,
-                    Font             = Enum.Font.Gotham,
-                    TextXAlignment   = Enum.TextXAlignment.Left,
-                    TextWrapped      = true,
-                    LayoutOrder      = #section._items,
-                    Parent           = itemHolder,
+                    Text               = text,
+                    TextColor3         = Theme.TextMuted,
+                    TextSize           = 11,
+                    Font               = Enum.Font.Gotham,
+                    TextXAlignment     = Enum.TextXAlignment.Left,
+                    TextWrapped        = true,
+                    LayoutOrder        = #section._items,
+                    Parent             = itemHolder,
                 })
+                table.insert(section._items, { type = "Label" })
+                return {
+                    Set = function(newText) lbl.Text = newText end,
+                    Get = function() return lbl.Text end,
+                }
             end
 
             -- ── Separator ─────────────────────────────────────
