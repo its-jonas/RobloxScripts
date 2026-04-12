@@ -1,3 +1,6 @@
+-- Funky Friday
+-- Jonas Hub | Fully Rewritten for JonasUI v2.0
+
 local JonasUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/its-jonas/RobloxScripts/main/UILibrary.lua"))()
 
 -- Services
