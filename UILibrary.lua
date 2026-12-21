@@ -1,5 +1,5 @@
 --[[
-	Lumen UI Library  (ModuleScript)
+	Lumen UI Library
 	─────────────────────────────────────────────────────────────
     local Lumen = require(game:GetService("ReplicatedStorage"):WaitForChild("Lumen"))
 
