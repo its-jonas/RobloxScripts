@@ -125,6 +125,18 @@ end
 
 local function getParent(custom)
 	if custom then return custom end
+
+	if gethui then
+		local ok, ui = pcall(gethui)
+		if ok and ui then return ui end
+	end
+
+	local ok, core = pcall(function() return game:GetService("CoreGui") end)
+	if ok and core then
+		local writable = pcall(function() Instance.new("Folder", core):Destroy() end)
+		if writable then return core end
+	end
+
 	local lp = Players.LocalPlayer
 	return lp and lp:WaitForChild("PlayerGui")
 end
