@@ -1,377 +1,1082 @@
-local JonasUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/its-jonas/RobloxScripts/main/UILibrary.lua"))()
+--[[
+	Funky Friday  ·  Lumen UI
+	Credits: Breezipsettings (original bot) · Lumen UI
+]]
 
--- Services
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local GuiService = game:GetService("GuiService")
-local VirtualInputManager = game:GetService("VirtualInputManager")
-local VirtualUser = game:GetService("VirtualUser")
-local UserInputService = game:GetService("UserInputService")
+local SCRIPT_URL = "https://raw.githubusercontent.com/its-jonas/RobloxScripts/main/Scripts/FunkyFriday.lua"
+
+-- ════════════════════════════════════════════════════════════
+--  Load Lumen
+-- ════════════════════════════════════════════════════════════
+
+local Lumen = loadstring(game:HttpGet("https://raw.githubusercontent.com/its-jonas/RobloxScripts/refs/heads/main/UILibrary.lua"))()
+
+-- ════════════════════════════════════════════════════════════
+--  Services
+-- ════════════════════════════════════════════════════════════
+
+local core_players       = game:GetService("Players")
+local core_run           = game:GetService("RunService")
+local core_vinput        = game:GetService("VirtualInputManager")
+local TeleportService    = game:GetService("TeleportService")
+local HttpService        = game:GetService("HttpService")
 local MarketplaceService = game:GetService("MarketplaceService")
 
-local player = Players.LocalPlayer
-local gamename = MarketplaceService:GetProductInfo(game.PlaceId).Name
+local global_env    = (getgenv and getgenv()) or _G
+local active_player = core_players.LocalPlayer
+local core_gui      = active_player:WaitForChild("PlayerGui")
+local gamename      = MarketplaceService:GetProductInfo(game.PlaceId).Name
 
--- Globals
-_G.auto = false
-_G.Delay = 0
-_G.Mode = "Static"
-local Side = nil
+-- ════════════════════════════════════════════════════════════
+--  Defaults
+-- ════════════════════════════════════════════════════════════
 
-local key1, key2, key3, key4, key5, key6, key7, key8, key9
+local DEFAULTS = {
+	chances = { Sick = 70, Good = 20, Ok = 7, Bad = 2, Miss = 1 },
+	windows = { SickMin = -50, SickMax = 15, Good = 100, Ok = 150, Bad = 200 },
+	min_release_delay = 0.030,
+	max_release_delay = 0.050,
+	max_kps_enabled   = false,
+	max_kps           = 15,
+	enabled           = true,
+}
 
--- Window
-local Window = JonasUI:CreateWindow({
-    Title = "Jonas Hub",
-    SubTitle = gamename,
-    Keybind = Enum.KeyCode.LeftControl,
-    TabWidth = 150,
+-- ════════════════════════════════════════════════════════════
+--  Bot Core
+-- ════════════════════════════════════════════════════════════
+
+if type(global_env.__HeadlessFFBot) == "table" and type(global_env.__HeadlessFFBot.Unload) == "function" then
+	pcall(function() global_env.__HeadlessFFBot:Unload() end)
+end
+
+local bot_state = {
+	active          = false,
+	enabled         = false,
+	connections     = {},
+	tracked_notes   = {},
+	cached_window   = nil,
+	lane_states     = {},
+	detected_side   = nil,
+
+	chances = {
+		Sick = DEFAULTS.chances.Sick,
+		Good = DEFAULTS.chances.Good,
+		Ok   = DEFAULTS.chances.Ok,
+		Bad  = DEFAULTS.chances.Bad,
+		Miss = DEFAULTS.chances.Miss,
+	},
+	windows = {
+		SickMin = DEFAULTS.windows.SickMin,
+		SickMax = DEFAULTS.windows.SickMax,
+		Good    = DEFAULTS.windows.Good,
+		Ok      = DEFAULTS.windows.Ok,
+		Bad     = DEFAULTS.windows.Bad,
+	},
+	min_release_delay = DEFAULTS.min_release_delay,
+	max_release_delay = DEFAULTS.max_release_delay,
+	max_kps_enabled   = DEFAULTS.max_kps_enabled,
+	max_kps           = DEFAULTS.max_kps,
+
+	scroll_speed  = 800,
+	speed_samples = {},
+}
+
+global_env.__HeadlessFFBot = bot_state
+
+function bot_state:Unload()
+	self.active  = false
+	self.enabled = false
+	for _, conn in ipairs(self.connections) do
+		if typeof(conn) == "RBXScriptConnection" then
+			pcall(function() conn:Disconnect() end)
+		end
+	end
+	table.clear(self.connections)
+	table.clear(self.tracked_notes)
+	table.clear(self.lane_states)
+	if global_env.__HeadlessFFBot == self then
+		global_env.__HeadlessFFBot = nil
+	end
+end
+
+local function wipe_connections()
+	for _, conn in ipairs(bot_state.connections) do
+		if typeof(conn) == "RBXScriptConnection" then
+			pcall(function() conn:Disconnect() end)
+		end
+	end
+	table.clear(bot_state.connections)
+	table.clear(bot_state.tracked_notes)
+	table.clear(bot_state.lane_states)
+end
+
+local function random_release_delay()
+	local a, b = bot_state.min_release_delay, bot_state.max_release_delay
+	if b < a then a, b = b, a end
+	return a + math.random() * (b - a)
+end
+
+local function can_press_lane(laneState)
+	if not bot_state.max_kps_enabled then return true end
+	local kps = bot_state.max_kps
+	if kps <= 0 then return false end
+	local last = laneState.lastPressTime
+	if not last then return true end
+	return (os.clock() - last) >= (1 / kps)
+end
+
+local function record_lane_press(laneState)
+	laneState.lastPressTime = os.clock()
+end
+
+local function roll_judgment()
+	local c = bot_state.chances
+	local total = (c.Sick or 0) + (c.Good or 0) + (c.Ok or 0) + (c.Bad or 0) + (c.Miss or 0)
+	if total <= 0 then return "Sick" end
+	local r, acc = math.random() * total, 0
+	for _, name in ipairs({"Sick", "Good", "Ok", "Bad", "Miss"}) do
+		acc = acc + (c[name] or 0)
+		if r <= acc then return name end
+	end
+	return "Sick"
+end
+
+local function pick_offset_ms(judgment)
+	local w = bot_state.windows
+	local sickLo, sickHi = w.SickMin, w.SickMax
+	if sickLo > sickHi then sickLo, sickHi = sickHi, sickLo end
+	local sickOuter = math.max(math.abs(sickLo), math.abs(sickHi))
+
+	if judgment == "Miss" then
+		return nil
+	elseif judgment == "Sick" then
+		if sickLo == sickHi then return sickLo end
+		return sickLo + math.random() * (sickHi - sickLo)
+	elseif judgment == "Good" then
+		local lo, hi = sickOuter, math.max(w.Good, sickOuter + 1)
+		local mag = lo + math.random() * (hi - lo)
+		return (math.random() < 0.5) and -mag or mag
+	elseif judgment == "Ok" then
+		local lo = math.max(w.Good, sickOuter)
+		local hi = math.max(w.Ok, lo + 1)
+		local mag = lo + math.random() * (hi - lo)
+		return (math.random() < 0.5) and -mag or mag
+	elseif judgment == "Bad" then
+		local lo = math.max(w.Ok, w.Good, sickOuter)
+		local hi = math.max(w.Bad, lo + 1)
+		local mag = lo + math.random() * (hi - lo)
+		return (math.random() < 0.5) and -mag or mag
+	end
+	return 0
+end
+
+local function ms_to_pixels(ms)
+	return (ms / 1000) * bot_state.scroll_speed
+end
+
+local scriptable_input_supported = pcall(function()
+	local b = Instance.new("InputBinding")
+	b.Type = Enum.InputBindingType.Scriptable
+	b:Destroy()
+end)
+
+local function locate_lane_keycode(action_instance)
+	if not action_instance then return nil end
+	for _, d in ipairs(action_instance:GetChildren()) do
+		if d:IsA("InputBinding") then
+			local k = d.KeyCode
+			if k and k ~= Enum.KeyCode.Unknown then return k end
+		end
+	end
+	return nil
+end
+
+local script_binding_cache = setmetatable({}, {__mode = "k"})
+
+local function fetch_script_binding(action_instance)
+	if not action_instance then return nil end
+	local cached = script_binding_cache[action_instance]
+	if cached and cached.Parent == action_instance then return cached end
+	local b = Instance.new("InputBinding")
+	b.Name = "AccurateAutomationBinding"
+	b.Type = Enum.InputBindingType.Scriptable
+	b.Parent = action_instance
+	script_binding_cache[action_instance] = b
+	return b
+end
+
+local function execute_press(action_instance, receptor)
+	if scriptable_input_supported then
+		local binding = fetch_script_binding(action_instance)
+		if binding then pcall(function() binding:Fire(true) end) end
+	elseif core_vinput then
+		local kcode = locate_lane_keycode(action_instance)
+		if kcode then pcall(function() core_vinput:SendKeyEvent(true, kcode, false, game) end) end
+	end
+	if receptor and receptor:IsA("GuiObject") then
+		pcall(function()
+			local pos = receptor.AbsolutePosition + (receptor.AbsoluteSize / 2)
+			if core_vinput then
+				if core_vinput.SendTouchEvent then
+					core_vinput:SendTouchEvent(1, pos, Enum.UserInputState.Begin)
+				elseif core_vinput.SendTouchInput then
+					core_vinput:SendTouchInput(pos.X, pos.Y, Enum.UserInputState.Begin)
+				end
+			end
+		end)
+	end
+end
+
+local function execute_release(action_instance, receptor)
+	if scriptable_input_supported then
+		local binding = fetch_script_binding(action_instance)
+		if binding then pcall(function() binding:Fire(false) end) end
+	elseif core_vinput then
+		local kcode = locate_lane_keycode(action_instance)
+		if kcode then pcall(function() core_vinput:SendKeyEvent(false, kcode, false, game) end) end
+	end
+	if receptor and receptor:IsA("GuiObject") then
+		pcall(function()
+			local pos = receptor.AbsolutePosition + (receptor.AbsoluteSize / 2)
+			if core_vinput then
+				if core_vinput.SendTouchEvent then
+					core_vinput:SendTouchEvent(1, pos, Enum.UserInputState.End)
+				elseif core_vinput.SendTouchInput then
+					core_vinput:SendTouchInput(pos.X, pos.Y, Enum.UserInputState.End)
+				end
+			end
+		end)
+	end
+end
+
+local function evaluate_special_note(note_object)
+	if not note_object then return false end
+	for _, key in ipairs({"NoteType", "Type", "Name"}) do
+		local val = note_object:GetAttribute(key)
+		if val then
+			local s = string.lower(tostring(val))
+			if s:find("death") or s:find("poison") or s:find("ink") or s:find("mechanic") or s:find("pea") then
+				return true
+			end
+		end
+	end
+	local n = string.lower(note_object.Name)
+	return n:find("death") or n:find("poison") or n:find("ink") or n:find("mechanic") or false
+end
+
+local function get_hold_tail(note_object)
+	if not note_object then return nil end
+	for _, child in ipairs(note_object:GetChildren()) do
+		if child:IsA("GuiObject") and (child.ZIndex == 1 or child.Name == "Tail" or child.Name == "Body" or child.Name == "Bar") then
+			return child
+		end
+	end
+	local f = note_object:FindFirstChild("Frame")
+	if f then
+		for _, child in ipairs(f:GetChildren()) do
+			if child:IsA("GuiObject") and (child.Name == "Bar" or child.Name == "Tail") then
+				return child
+			end
+		end
+	end
+	return nil
+end
+
+local function is_hold_note(note_object)
+	if not note_object then return false end
+	if get_hold_tail(note_object) then return true end
+	return note_object.AbsoluteSize.Y > note_object.AbsoluteSize.X * 1.5
+end
+
+local function detectPlayerSide(fields_container)
+	local map = workspace:FindFirstChild("Map")
+	local stages = map and map:FindFirstChild("Stages")
+	if stages then
+		local marker = stages:FindFirstChild(active_player.Name, true)
+		if not marker and active_player.DisplayName ~= active_player.Name then
+			marker = stages:FindFirstChild(active_player.DisplayName, true)
+		end
+		local cur = marker and marker.Parent
+		while cur and cur ~= stages do
+			if cur.Name:find("Left", 1, true) then return "Left" end
+			if cur.Name:find("Right", 1, true) then return "Right" end
+			cur = cur.Parent
+		end
+	end
+	for _, sideName in ipairs({"Left", "Right"}) do
+		local side = fields_container:FindFirstChild(sideName)
+		if side and side:FindFirstChild("Inner") then
+			local lane1 = side.Inner:FindFirstChild("Lane1")
+			if lane1 and lane1:FindFirstChild("Receptor") then return sideName end
+		end
+	end
+	return "Left"
+end
+
+local function getLocalField(fields_container)
+	local targetSideName = detectPlayerSide(fields_container)
+	bot_state.detected_side = targetSideName
+	local side = fields_container:FindFirstChild(targetSideName)
+	if side and side:FindFirstChild("Inner") then
+		local lane1 = side.Inner:FindFirstChild("Lane1")
+		if lane1 and lane1:FindFirstChild("Receptor") then return side end
+	end
+	for _, sideName in ipairs({"Left", "Right"}) do
+		local alt = fields_container:FindFirstChild(sideName)
+		if alt and alt:FindFirstChild("Inner") then
+			local lane1 = alt.Inner:FindFirstChild("Lane1")
+			if lane1 and lane1:FindFirstChild("Receptor") then
+				bot_state.detected_side = sideName
+				return alt
+			end
+		end
+	end
+	return nil
+end
+
+local function bindSong()
+	wipe_connections()
+	local window_node   = core_gui:FindFirstChild("Window")
+	local game_frame    = window_node and window_node:FindFirstChild("Game")
+	local fields_folder = game_frame and game_frame:FindFirstChild("Fields")
+	local context_node  = core_gui:FindFirstChild("VSRGContext")
+	if not (fields_folder and context_node) then return false end
+
+	local localField = getLocalField(fields_folder)
+	if not localField then return false end
+	local inner = localField:FindFirstChild("Inner")
+	if not inner then return false end
+
+	for lane_index = 1, 12 do
+		local lane_name = "Lane" .. tostring(lane_index)
+		local lane   = inner:FindFirstChild(lane_name)
+		local action = context_node:FindFirstChild(lane_name)
+		if lane and action then
+			local notesFolder = lane:FindFirstChild("Notes")
+			local receptor    = lane:FindFirstChild("Receptor")
+			if notesFolder and receptor then
+				bot_state.tracked_notes[lane] = { receptor = receptor, action = action, notes = {} }
+				bot_state.lane_states[lane] = {
+					activeHoldEntry = nil, holdCount = 0, pendingRelease = nil, lastPressTime = nil,
+				}
+				local function track(child)
+					if child:IsA("GuiObject") and not evaluate_special_note(child) then
+						table.insert(bot_state.tracked_notes[lane].notes, {
+							obj = child, hit = false, released = false,
+							isHold = is_hold_note(child),
+							lastY = child.AbsolutePosition.Y, lastTime = os.clock(),
+							judgment = nil, targetOffset = nil,
+						})
+					end
+				end
+				table.insert(bot_state.connections, notesFolder.ChildAdded:Connect(track))
+				for _, child in ipairs(notesFolder:GetChildren()) do track(child) end
+			end
+		end
+	end
+	bot_state.cached_window = window_node
+	return true
+end
+
+local function sample_speed(entry, noteObj)
+	local now, y = os.clock(), noteObj.AbsolutePosition.Y
+	if entry.lastY and entry.lastTime and (now - entry.lastTime) > 0.008 then
+		local dy, dt = y - entry.lastY, now - entry.lastTime
+		if dy > 0 and dt > 0 then
+			table.insert(bot_state.speed_samples, dy / dt)
+			if #bot_state.speed_samples > 12 then table.remove(bot_state.speed_samples, 1) end
+			local sum = 0
+			for _, v in ipairs(bot_state.speed_samples) do sum = sum + v end
+			bot_state.scroll_speed = math.clamp(sum / #bot_state.speed_samples, 200, 2500)
+		end
+	end
+	entry.lastY, entry.lastTime = y, now
+end
+
+local function cancel_pending_release(laneState, action, receptor)
+	local pending = laneState.pendingRelease
+	if pending then
+		pending.cancel = true
+		laneState.pendingRelease = nil
+		execute_release(action, receptor)
+	end
+end
+
+local function ensure_judgment(entry)
+	if entry.judgment ~= nil then return end
+	entry.judgment = roll_judgment()
+	entry.targetOffset = pick_offset_ms(entry.judgment)
+end
+
+local function should_hit(entry, noteY, receptorY)
+	local offsetMs = entry.targetOffset
+	if offsetMs == nil then return false end
+	local pixelOffset = ms_to_pixels(offsetMs)
+	local tol = (offsetMs == 0) and math.max(1, ms_to_pixels(4)) or 0
+	return noteY >= (receptorY + pixelOffset - tol)
+end
+
+local heartbeatConn
+heartbeatConn = core_run.Heartbeat:Connect(function()
+	if not bot_state.active or not bot_state.enabled then return end
+
+	local window_node = core_gui:FindFirstChild("Window")
+	if window_node ~= bot_state.cached_window then
+		bot_state.cached_window = window_node
+		if window_node then task.defer(bindSong) end
+		return
+	end
+	if not window_node then return end
+
+	for lane, data in pairs(bot_state.tracked_notes) do
+		local receptor, action, laneState = data.receptor, data.action, bot_state.lane_states[lane]
+		if receptor and receptor.Parent and action and laneState then
+			local receptorY, notesList = receptor.AbsolutePosition.Y, data.notes
+			for i = #notesList, 1, -1 do
+				local entry, noteObj = notesList[i], notesList[i].obj
+				if not noteObj or not noteObj.Parent or not noteObj.Visible or evaluate_special_note(noteObj) then
+					if laneState.activeHoldEntry == entry then
+						laneState.activeHoldEntry = nil
+						laneState.holdCount = math.max(0, laneState.holdCount - 1)
+						if laneState.holdCount == 0 then execute_release(action, receptor) end
+					end
+					table.remove(notesList, i)
+				else
+					sample_speed(entry, noteObj)
+					ensure_judgment(entry)
+					local noteY = noteObj.AbsolutePosition.Y
+
+					if entry.judgment == "Miss" or entry.targetOffset == nil then
+						if noteY > receptorY + ms_to_pixels(bot_state.windows.Bad + 40) then
+							table.remove(notesList, i)
+						end
+					elseif not entry.hit then
+						if should_hit(entry, noteY, receptorY) and can_press_lane(laneState) then
+							if laneState.holdCount == 0 then
+								cancel_pending_release(laneState, action, receptor)
+							end
+							entry.hit = true
+							execute_press(action, receptor)
+							record_lane_press(laneState)
+
+							if not entry.isHold then
+								local delay = random_release_delay()
+								local pending = { cancel = false }
+								laneState.pendingRelease = pending
+								task.spawn(function()
+									task.wait(delay)
+									if pending.cancel then return end
+									if laneState.pendingRelease == pending then laneState.pendingRelease = nil end
+									if laneState.holdCount == 0 then execute_release(action, receptor) end
+								end)
+								table.remove(notesList, i)
+							else
+								if laneState.activeHoldEntry and laneState.activeHoldEntry ~= entry then
+									laneState.activeHoldEntry.released = true
+								end
+								laneState.activeHoldEntry = entry
+								laneState.holdCount = laneState.holdCount + 1
+							end
+						end
+					elseif entry.isHold and laneState.activeHoldEntry == entry then
+						local tail = get_hold_tail(noteObj)
+						if not tail or not tail.Parent or not tail.Visible
+							or (tail.AbsoluteSize.Y <= 0.8 and noteObj.AbsoluteSize.Y <= noteObj.AbsoluteSize.X * 1.3) then
+							entry.released = true
+							laneState.holdCount = math.max(0, laneState.holdCount - 1)
+							if laneState.holdCount == 0 then execute_release(action, receptor) end
+							if laneState.activeHoldEntry == entry then laneState.activeHoldEntry = nil end
+							table.remove(notesList, i)
+						end
+					end
+				end
+			end
+		end
+	end
+end)
+
+-- ════════════════════════════════════════════════════════════
+--  Config system
+-- ════════════════════════════════════════════════════════════
+
+local CONFIG_FOLDER = "JonasHub_FunkyFriday"
+local AUTOLOAD_FILE = CONFIG_FOLDER .. "/autoload.json"
+
+local function ensure_folder()
+	if isfolder and not isfolder(CONFIG_FOLDER) then
+		pcall(makefolder, CONFIG_FOLDER)
+	end
+end
+
+local function config_path(name)
+	return CONFIG_FOLDER .. "/" .. name .. ".json"
+end
+
+local function list_configs()
+	ensure_folder()
+	local names = {}
+	if listfiles then
+		local ok, files = pcall(listfiles, CONFIG_FOLDER)
+		if ok and type(files) == "table" then
+			for _, f in ipairs(files) do
+				local base = string.match(f, "([^/\\]+)%.json$")
+				if base and base ~= "autoload" then
+					table.insert(names, base)
+				end
+			end
+		end
+	end
+	table.sort(names)
+	return names
+end
+
+local function snapshot_config()
+	return {
+		chances = {
+			Sick = bot_state.chances.Sick,
+			Good = bot_state.chances.Good,
+			Ok   = bot_state.chances.Ok,
+			Bad  = bot_state.chances.Bad,
+			Miss = bot_state.chances.Miss,
+		},
+		windows = {
+			SickMin = bot_state.windows.SickMin,
+			SickMax = bot_state.windows.SickMax,
+			Good    = bot_state.windows.Good,
+			Ok      = bot_state.windows.Ok,
+			Bad     = bot_state.windows.Bad,
+		},
+		min_release_delay = bot_state.min_release_delay,
+		max_release_delay = bot_state.max_release_delay,
+		max_kps_enabled   = bot_state.max_kps_enabled,
+		max_kps           = bot_state.max_kps,
+		enabled           = bot_state.enabled,
+	}
+end
+
+local function apply_config(cfg, ui)
+	if type(cfg) ~= "table" then return end
+
+	if cfg.chances then
+		for k, v in pairs(cfg.chances) do
+			if bot_state.chances[k] ~= nil then bot_state.chances[k] = v end
+		end
+	end
+	if cfg.windows then
+		for k, v in pairs(cfg.windows) do
+			if bot_state.windows[k] ~= nil then bot_state.windows[k] = v end
+		end
+	end
+	if cfg.min_release_delay then bot_state.min_release_delay = cfg.min_release_delay end
+	if cfg.max_release_delay then bot_state.max_release_delay = cfg.max_release_delay end
+	if cfg.max_kps ~= nil then bot_state.max_kps = cfg.max_kps end
+	if cfg.max_kps_enabled ~= nil then bot_state.max_kps_enabled = cfg.max_kps_enabled end
+
+	if ui then
+		local F = ui.Flags
+		if F.Sick then F.Sick:Set(bot_state.chances.Sick, true) end
+		if F.Good then F.Good:Set(bot_state.chances.Good, true) end
+		if F.Ok   then F.Ok:Set(bot_state.chances.Ok, true) end
+		if F.Bad  then F.Bad:Set(bot_state.chances.Bad, true) end
+		if F.Miss then F.Miss:Set(bot_state.chances.Miss, true) end
+		if F.MaxKpsEnabled then F.MaxKpsEnabled:Set(bot_state.max_kps_enabled, true) end
+		if F.MaxKps then F.MaxKps:Set(bot_state.max_kps, true) end
+		if F.SickWindow then F.SickWindow:Set({ bot_state.windows.SickMin, bot_state.windows.SickMax }, true) end
+		if F.GoodMax then F.GoodMax:Set(bot_state.windows.Good, true) end
+		if F.OkMax   then F.OkMax:Set(bot_state.windows.Ok, true) end
+		if F.BadMax  then F.BadMax:Set(bot_state.windows.Bad, true) end
+		if F.ReleaseDelay then F.ReleaseDelay:Set({ bot_state.min_release_delay, bot_state.max_release_delay }, true) end
+		if F.Enabled and cfg.enabled ~= nil then F.Enabled:Set(cfg.enabled, true) end
+	end
+
+	if cfg.enabled ~= nil then
+		bot_state.enabled = cfg.enabled
+		bot_state.active  = cfg.enabled
+		if cfg.enabled then task.defer(bindSong) end
+	end
+end
+
+local function save_config(name)
+	if not name or name == "" then return false, "Empty name" end
+	name = string.gsub(name, "[^%w%-%_ ]", "")
+	if name == "" then return false, "Invalid name" end
+	ensure_folder()
+	local data = HttpService:JSONEncode(snapshot_config())
+	if writefile then
+		local ok, err = pcall(writefile, config_path(name), data)
+		return ok, err
+	end
+	return false, "writefile unavailable"
+end
+
+local function load_config(name)
+	if not name or name == "" then return nil, "Empty name" end
+	if not readfile then return nil, "readfile unavailable" end
+	local path = config_path(name)
+	if isfile and not isfile(path) then return nil, "Not found" end
+	local ok, raw = pcall(readfile, path)
+	if not ok then return nil, tostring(raw) end
+	local ok2, cfg = pcall(function() return HttpService:JSONDecode(raw) end)
+	if not ok2 then return nil, "Invalid JSON" end
+	return cfg
+end
+
+local function delete_config(name)
+	if not name or name == "" then return false end
+	if delfile then return pcall(delfile, config_path(name)) end
+	return false
+end
+
+local function read_autoload()
+	ensure_folder()
+	if not readfile then return { enabled = false, name = "" } end
+	if isfile and not isfile(AUTOLOAD_FILE) then return { enabled = false, name = "" } end
+	local ok, raw = pcall(readfile, AUTOLOAD_FILE)
+	if not ok then return { enabled = false, name = "" } end
+	local ok2, data = pcall(function() return HttpService:JSONDecode(raw) end)
+	if not ok2 or type(data) ~= "table" then return { enabled = false, name = "" } end
+	return { enabled = data.enabled == true, name = tostring(data.name or "") }
+end
+
+local function write_autoload(enabled, name)
+	ensure_folder()
+	if not writefile then return false end
+	local payload = HttpService:JSONEncode({ enabled = enabled == true, name = tostring(name or "") })
+	return pcall(writefile, AUTOLOAD_FILE, payload)
+end
+
+-- ════════════════════════════════════════════════════════════
+--  Script re-run on teleport (fixed URL)
+-- ════════════════════════════════════════════════════════════
+
+local function queue_script_rerun()
+	local q = queue_on_teleport or (syn and syn.queue_on_teleport) or (fluxus and fluxus.queue_on_teleport)
+	if not q then return false end
+
+	-- Prefer explicit override, otherwise the fixed raw URL
+	local source = global_env.FunkyFridayScriptSource
+	local url    = global_env.FunkyFridayScriptURL or SCRIPT_URL
+
+	if type(source) == "string" and #source > 80 then
+		return pcall(q, source)
+	end
+
+	local code = string.format('loadstring(game:HttpGet(%q))()', url)
+	return pcall(q, code)
+end
+
+local function server_hop()
+	queue_script_rerun()
+
+	local placeId, jobId = game.PlaceId, game.JobId
+	local cursor, servers = "", {}
+
+	for _ = 1, 5 do
+		local url = string.format(
+			"https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100%s",
+			placeId,
+			cursor ~= "" and ("&cursor=" .. cursor) or ""
+		)
+		local ok, body = pcall(function() return game:HttpGet(url) end)
+		if not ok or not body then break end
+		local ok2, data = pcall(function() return HttpService:JSONDecode(body) end)
+		if not ok2 or type(data) ~= "table" or type(data.data) ~= "table" then break end
+		for _, s in ipairs(data.data) do
+			if s.id and s.id ~= jobId and (s.playing or 0) < (s.maxPlayers or 1) then
+				table.insert(servers, s.id)
+			end
+		end
+		if data.nextPageCursor then cursor = data.nextPageCursor else break end
+		if #servers >= 5 then break end
+	end
+
+	if #servers == 0 then
+		pcall(function() TeleportService:Teleport(placeId, active_player) end)
+		return false, "No other servers found"
+	end
+
+	local target = servers[math.random(1, #servers)]
+	local ok, err = pcall(function()
+		TeleportService:TeleportToPlaceInstance(placeId, target, active_player)
+	end)
+	return ok, err
+end
+
+-- ════════════════════════════════════════════════════════════
+--  Lumen UI
+-- ════════════════════════════════════════════════════════════
+
+local Window = Lumen:CreateWindow({
+	Title    = "Jonas Hub",
+	SubTitle = gamename,
+	Keybind  = Enum.KeyCode.LeftControl,
 })
 
--- Tabs
-local HomeTab = Window:AddTab("Home")
-local MainTab = Window:AddTab("Main")
+local MainTab     = Window:AddTab("Main", "rbxassetid://7733960981")
+local SettingsTab = Window:AddTab("Settings", "rbxassetid://7734053499")
+local MiscTab     = Window:AddTab("Misc", "rbxassetid://7734055921")
 
--- HOME TAB
-local HomeSection = HomeTab:AddSection("General")
+-- ── Main ────────────────────────────────────────────────────
+local mainSec = MainTab:AddSection("Auto Player")
+local statusLabel = mainSec:AddLabel("Status: Idle")
 
--- Timer Label
-local TimerLabel = HomeSection:AddLabel("Time: 00:00:00")
-
-local startTime = os.time()
-task.spawn(function()
-    while true do
-        local elapsed = os.difftime(os.time(), startTime)
-        local h = math.floor(elapsed / 3600)
-        local m = math.floor((elapsed % 3600) / 60)
-        local s = elapsed % 60
-        TimerLabel.Set(string.format("Time: %02d:%02d:%02d", h, m, s))
-        task.wait(1)
-    end
-end)
-
--- Discord Button
-HomeSection:AddButton("Discord Server", function()
-    setclipboard("https://discord.gg/44PHnFKxq5")
-    JonasUI:Notify({
-        Title = "Jonas Hub",
-        Message = "Copied Successfully",
-        Type = "Success",
-        Duration = 3,
-    })
-end)
-
--- MAIN TAB
-local MainSection = MainTab:AddSection("Main")
-local AdjustSection = MainTab:AddSection("Adjustments")
-
----------------------------------------------------------------------
--- AUTOPLAY LOGIC
----------------------------------------------------------------------
-
-local function setupColumns(side)
-    local columns = {}
-    pcall(function()
-        local ap = player.PlayerGui.Window.Game.Fields[side].Inner
-        for i = 1, 9 do
-            local lane = ap["Lane" .. i]
-            if lane then
-                columns[i] = lane.Notes
-            end
-        end
-    end)
-    return columns
-end
-
-local function autoplay()
-    while _G.auto do
-        pcall(function()
-            local columns = setupColumns(Side)
-            local tracked = {}
-            local threshold = 0.4 + 1e-9 + _G.Delay
-
-            local keymap = { key1, key2, key3, key4, key5, key6, key7, key8, key9 }
-
-            -- Helper: release a held note
-            local function releaseHeld(col, note)
-                VirtualInputManager:SendKeyEvent(false, keymap[col], false, game)
-                tracked[col][note] = nil
-            end
-
-            -- Helper: detect hold notes
-            local function isHold(note)
-                return #note:GetChildren() == 2
-            end
-
-            -- Initialize tracking
-            for col, folder in pairs(columns) do
-                tracked[col] = {}
-                for _, note in ipairs(folder:GetChildren()) do
-                    if note:IsA("GuiObject") and note.Position.Y.Scale > threshold then
-                        tracked[col][note] = true
-                        VirtualInputManager:SendKeyEvent(true, keymap[col], false, game)
-                    end
-                end
-            end
-
-            -- Main loop
-            while _G.auto do
-                for col, folder in pairs(columns) do
-                    for _, note in ipairs(folder:GetChildren()) do
-                        if note:IsA("GuiObject")
-                            and not tracked[col][note]
-                            and note.Position.Y.Scale > threshold
-                        then
-                            -- NEW FIX:
-                            -- If a hold note is currently held, release it BEFORE hitting the new note
-                            for heldNote in pairs(tracked[col]) do
-                                if isHold(heldNote) then
-                                    releaseHeld(col, heldNote)
-                                end
-                            end
-
-                            -- Hit the new note
-                            tracked[col][note] = true
-                            VirtualInputManager:SendKeyEvent(true, keymap[col], false, game)
-
-                            -- If it's a hold note, track until release
-                            if isHold(note) then
-                                coroutine.wrap(function()
-                                    while note.Parent
-                                        and note.Position.Y.Scale > threshold
-                                        and _G.auto
-                                    do
-                                        RunService.Heartbeat:Wait()
-                                    end
-                                    releaseHeld(col, note)
-                                end)()
-                            end
-                        end
-                    end
-
-                    -- Cleanup released notes
-                    for note in pairs(tracked[col]) do
-                        if not note:IsDescendantOf(folder)
-                            or note.Position.Y.Scale <= threshold
-                        then
-                            releaseHeld(col, note)
-                        end
-                    end
-                end
-
-                RunService.Heartbeat:Wait()
-            end
-        end)
-    end
-end
-
-local function StartAuto()
-    if _G.auto then return end
-    _G.auto = true
-    coroutine.wrap(autoplay)()
-end
-
-local function StopAuto()
-    _G.auto = false
-end
-
----------------------------------------------------------------------
--- AUTO PLAYER TOGGLE
----------------------------------------------------------------------
-
-local AutoToggle = MainSection:AddToggle("AutoPlayer", {
-    Label = "Auto Player",
-    Sub = "Automatically Hit Notes (toggle while in song)",
-    Default = false,
-    Callback = function(state)
-        if state then StartAuto() else StopAuto() end
-    end,
+mainSec:AddToggle("Enabled", {
+	Name = "Enable Autoplayer",
+	Description = "Turns the auto-player on / off",
+	Default = true,
+	Callback = function(on)
+		bot_state.enabled = on
+		bot_state.active  = on
+		if on then
+			local ok = bindSong()
+			if ok then
+				statusLabel:Set("Status: Active  ·  Side: " .. (bot_state.detected_side or "?"))
+				Window:Notify({ Title = "Autoplayer", Message = "Enabled · Side: " .. (bot_state.detected_side or "Unknown"), Type = "Success", Duration = 3 })
+			else
+				statusLabel:Set("Status: Waiting for song…")
+				Window:Notify({ Title = "Autoplayer", Message = "Waiting for a song to start", Type = "Info", Duration = 3 })
+			end
+		else
+			wipe_connections()
+			statusLabel:Set("Status: Disabled")
+			Window:Notify({ Title = "Autoplayer", Message = "Disabled", Type = "Warning", Duration = 2 })
+		end
+	end,
 })
 
--- MENU OPEN/CLOSE BEHAVIOR
-GuiService.MenuOpened:Connect(function()
-    if _G.auto then
-        _G.Toggled = true
-        StopAuto()
-        AutoToggle.Set(false)
-    end
-end)
-
-GuiService.MenuClosed:Connect(function()
-    if _G.Toggled then
-        _G.Toggled = false
-        StartAuto()
-        AutoToggle.Set(true)
-    end
-end)
-
----------------------------------------------------------------------
--- DOWN SCROLL NOTE
----------------------------------------------------------------------
-
-AdjustSection:AddSeparator()
-AdjustSection:AddLabel("Use DownScroll")
-
----------------------------------------------------------------------
--- DELAY MODE
----------------------------------------------------------------------
-
-AdjustSection:AddDropdown("DelayMode", {
-    Label = "Delay Mode",
-    Items = { "Static", "Random" },
-    Default = "Static",
-    Callback = function(v)
-        _G.Mode = v
-    end,
+mainSec:AddButton({
+	Name = "Rebind / Refresh", Description = "Force re-detect lanes & side",
+	ButtonText = "Refresh",
+	Callback = function()
+		if not bot_state.enabled then
+			Window:Notify({ Title = "Autoplayer", Message = "Enable the autoplayer first", Type = "Warning" })
+			return
+		end
+		local ok = bindSong()
+		if ok then
+			statusLabel:Set("Status: Active  ·  Side: " .. (bot_state.detected_side or "?"))
+			Window:Notify({ Title = "Autoplayer", Message = "Rebinded · Side: " .. (bot_state.detected_side or "?"), Type = "Success" })
+		else
+			statusLabel:Set("Status: Waiting for song…")
+			Window:Notify({ Title = "Autoplayer", Message = "No active song found", Type = "Error" })
+		end
+	end,
 })
 
----------------------------------------------------------------------
--- DELAY SLIDER
----------------------------------------------------------------------
+-- ── Judgment Chances ────────────────────────────────────────
+local chanceSec = MainTab:AddSection("Judgment Chances (%)")
 
-AdjustSection:AddSlider("NoteDelay", {
-    Label = "Note ms Delay",
-    Min = -0.4,
-    Max = 0.4,
-    Default = 0,
-    Suffix = "ms",
-    Callback = function(Value)
-        if _G.Mode == "Static" then
-            _G.Delay = Value
-            pcall(function()
-                local gui = player.PlayerGui.GameGui.Windows.Configuration.Frame.Body.Content.Settings.Entries.ScrollingFrame.DownScroll.Toggle.Inner
-                if gui.BackgroundColor3 == Color3.fromRGB(85, 255, 85) then
-                    _G.Delay = -_G.Delay
-                else
-                    _G.Delay = -_G.Delay
-                end
-            end)
-        else
-            task.spawn(function()
-                while _G.Mode == "Random" do
-                    _G.Delay = math.random() * Value
-                    task.wait()
-                end
-            end)
-        end
-    end,
-})
-
----------------------------------------------------------------------
--- INSERT KEYBIND (NO UI ELEMENT)
----------------------------------------------------------------------
-
-UserInputService.InputBegan:Connect(function(input, gpe)
-    if gpe then return end
-    if input.KeyCode == Enum.KeyCode.Insert then
-        local new = not _G.auto
-        if new then StartAuto() else StopAuto() end
-        AutoToggle.Set(new)
-    end
-end)
-
----------------------------------------------------------------------
--- UI TOOL
----------------------------------------------------------------------
-
-local backpack = player:WaitForChild("Backpack")
-local old = backpack:FindFirstChild("Ui")
-if old then old:Destroy() end
-
-local tool = Instance.new("Tool")
-tool.Name = "Ui"
-tool.RequiresHandle = false
-tool.TextureId = "rbxassetid://135519282079256"
-tool.Parent = backpack
-
-tool.Activated:Connect(function()
-    Window:Toggle()
-end)
-
----------------------------------------------------------------------
--- ANTI AFK
----------------------------------------------------------------------
-
-Players.LocalPlayer.Idled:Connect(function()
-    VirtualUser:CaptureController()
-    VirtualUser:ClickButton2(Vector2.new())
-end)
-
----------------------------------------------------------------------
--- SIDE DETECTION
----------------------------------------------------------------------
-
-local function CheckSide()
-    pcall(function()
-        local char = player.Character
-        local root = char and char:FindFirstChild("HumanoidRootPart")
-        if not root then return end
-
-        local leftDist = math.huge
-        local rightDist = math.huge
-
-        for _, stage in pairs(workspace.Map.Stages:GetChildren()) do
-            if stage:FindFirstChild("Teams") then
-                local pads = stage.Teams
-                local left = pads:FindFirstChild("Left")
-                local right = pads:FindFirstChild("Right")
-
-                if left then
-                    local d = (root.Position - left.Position).Magnitude
-                    if d <= 5 and d < leftDist then leftDist = d end
-                end
-
-                if right then
-                    local d = (root.Position - right.Position).Magnitude
-                    if d <= 5 and d < rightDist then rightDist = d end
-                end
-            end
-        end
-
-        if leftDist < rightDist then
-            Side = "Left"
-        elseif rightDist < leftDist then
-            Side = "Right"
-        end
-    end)
+local function makeChanceSlider(id, name, default)
+	chanceSec:AddSlider(id, {
+		Name = name, Min = 0, Max = 100, Default = default, Increment = 1, Suffix = "%",
+		Callback = function(v) bot_state.chances[id] = v end,
+	})
 end
 
----------------------------------------------------------------------
--- MAIN LOOP
----------------------------------------------------------------------
+makeChanceSlider("Sick", "Sick Chance", DEFAULTS.chances.Sick)
+makeChanceSlider("Good", "Good Chance", DEFAULTS.chances.Good)
+makeChanceSlider("Ok",   "Ok Chance",   DEFAULTS.chances.Ok)
+makeChanceSlider("Bad",  "Bad Chance",  DEFAULTS.chances.Bad)
+makeChanceSlider("Miss", "Miss Chance", DEFAULTS.chances.Miss)
 
-task.spawn(function()
-    while true do
-        pcall(function()
-            local gui = player.PlayerGui
-            if gui.GameGui.Windows.SongSelector.Visible then
-                CheckSide()
-            end
+-- ── Max KPS ─────────────────────────────────────────────────
+local kpsSec = MainTab:AddSection("KPS Limit (per key)")
 
-            if Side then
-                local fields = gui.Window.Game.Fields[Side].Inner
-                key1 = Enum.KeyCode[fields["Lane1"].Labels.Label.Text.text]
-                key2 = Enum.KeyCode[fields["Lane2"].Labels.Label.Text.text]
-                key3 = Enum.KeyCode[fields["Lane3"].Labels.Label.Text.text]
-                key4 = Enum.KeyCode[fields["Lane4"].Labels.Label.Text.text]
-                key5 = Enum.KeyCode[fields["Lane5"].Labels.Label.Text.text]
-                key6 = Enum.KeyCode[fields["Lane6"].Labels.Label.Text.text]
-                key7 = Enum.KeyCode[fields["Lane7"].Labels.Label.Text.text]
-                key8 = Enum.KeyCode[fields["Lane8"].Labels.Label.Text.text]
-                key9 = Enum.KeyCode[fields["Lane9"].Labels.Label.Text.text]
-            end
-        end)
-        task.wait()
-    end
+kpsSec:AddToggle("MaxKpsEnabled", {
+	Name = "Enable Max KPS",
+	Description = "Cap how fast each key can be pressed",
+	Default = false,
+	Callback = function(on) bot_state.max_kps_enabled = on end,
+})
+
+kpsSec:AddSlider("MaxKps", {
+	Name = "Maximum KPS",
+	Description = "Max presses/sec on each individual key",
+	Min = 1, Max = 100, Default = 15, Increment = 1, Suffix = " kps",
+	Callback = function(v) bot_state.max_kps = v end,
+})
+
+-- ── Settings · Judgment Windows ─────────────────────────────
+local winSec = SettingsTab:AddSection("Judgment Windows (ms)")
+
+winSec:AddRangeSlider("SickWindow", {
+	Name = "Sick Window", Description = "Early (neg) → Late (pos). 0–0 = perfect.",
+	Min = -50, Max = 50, Default = { DEFAULTS.windows.SickMin, DEFAULTS.windows.SickMax },
+	Increment = 1, Suffix = " ms", MinGap = 0,
+	Callback = function(lo, hi)
+		bot_state.windows.SickMin = lo
+		bot_state.windows.SickMax = hi
+	end,
+})
+
+winSec:AddSlider("GoodMax", {
+	Name = "Good Max", Description = "Outer bound of Good band (ms)",
+	Min = 50, Max = 150, Default = DEFAULTS.windows.Good, Increment = 1, Suffix = " ms",
+	Callback = function(v) bot_state.windows.Good = v end,
+})
+
+winSec:AddSlider("OkMax", {
+	Name = "Ok Max", Description = "Outer bound of Ok band (ms)",
+	Min = 100, Max = 200, Default = DEFAULTS.windows.Ok, Increment = 1, Suffix = " ms",
+	Callback = function(v) bot_state.windows.Ok = v end,
+})
+
+winSec:AddSlider("BadMax", {
+	Name = "Bad Max", Description = "Outer bound of Bad band (ms)",
+	Min = 150, Max = 250, Default = DEFAULTS.windows.Bad, Increment = 1, Suffix = " ms",
+	Callback = function(v) bot_state.windows.Bad = v end,
+})
+
+-- ── Settings · Release Delay ────────────────────────────────
+local relSec = SettingsTab:AddSection("Release Delay")
+
+relSec:AddRangeSlider("ReleaseDelay", {
+	Name = "Release Delay", Description = "Min – Max hold time for non-hold notes",
+	Min = 0, Max = 0.5,
+	Default = { DEFAULTS.min_release_delay, DEFAULTS.max_release_delay },
+	Increment = 0.005, Suffix = " s", MinGap = 0,
+	Callback = function(low, high)
+		bot_state.min_release_delay = low
+		bot_state.max_release_delay = high
+	end,
+})
+
+-- ── Misc · Configs ──────────────────────────────────────────
+local cfgSec = MiscTab:AddSection("Configs")
+
+local savedAutoload = read_autoload()
+
+local configNameInput = cfgSec:AddInput("ConfigName", {
+	Name = "Config Name",
+	Placeholder = "my config…",
+	Default = "",
+})
+
+local configDropdown
+local function refresh_config_list(selectName)
+	local names = list_configs()
+	if configDropdown and configDropdown.Refresh then
+		configDropdown:Refresh(names)
+		if selectName then configDropdown:Set(selectName, true) end
+	end
+end
+
+configDropdown = cfgSec:AddDropdown("ConfigList", {
+	Name = "Saved Configs",
+	Items = list_configs(),
+	Default = savedAutoload.name ~= "" and savedAutoload.name or nil,
+	AllowNone = true,
+})
+
+cfgSec:AddToggle("AutoloadEnabled", {
+	Name = "Autoload Config",
+	Description = "Load the selected config automatically when the script starts",
+	Default = savedAutoload.enabled,
+	Callback = function(on)
+		local name = (Window.Flags.ConfigList and Window.Flags.ConfigList.Value) or savedAutoload.name or ""
+		write_autoload(on, name)
+		savedAutoload.enabled = on
+		savedAutoload.name = name
+	end,
+})
+
+cfgSec:AddButton({
+	Name = "Set Autoload Config",
+	Description = "Use the currently selected config for autoload",
+	ButtonText = "Set",
+	Callback = function()
+		local name = Window.Flags.ConfigList and Window.Flags.ConfigList.Value
+		if not name or name == "" then
+			Window:Notify({ Title = "Configs", Message = "Select a config first", Type = "Warning" })
+			return
+		end
+		local enabled = Window.Flags.AutoloadEnabled and Window.Flags.AutoloadEnabled.Value
+		if enabled == nil then enabled = savedAutoload.enabled end
+		write_autoload(enabled == true, name)
+		savedAutoload.name = name
+		savedAutoload.enabled = enabled == true
+		Window:Notify({
+			Title = "Configs",
+			Message = "Autoload set to \"" .. name .. "\"" .. (enabled and " (on)" or " (off)"),
+			Type = "Success",
+		})
+	end,
+})
+
+cfgSec:AddButton({
+	Name = "Save Config", Description = "Save current settings under the name above",
+	ButtonText = "Save",
+	Callback = function()
+		local name = (configNameInput and configNameInput:Get()) or ""
+		name = string.gsub(tostring(name), "^%s+", ""):gsub("%s+$", "")
+		if name == "" then
+			name = Window.Flags.ConfigList and Window.Flags.ConfigList.Value or ""
+		end
+		if not name or name == "" then
+			Window:Notify({ Title = "Configs", Message = "Enter a config name first", Type = "Warning" })
+			return
+		end
+		local ok, err = save_config(name)
+		if ok then
+			refresh_config_list(name)
+			Window:Notify({ Title = "Configs", Message = "Saved \"" .. name .. "\"", Type = "Success" })
+		else
+			Window:Notify({ Title = "Configs", Message = "Save failed: " .. tostring(err), Type = "Error" })
+		end
+	end,
+})
+
+cfgSec:AddButton({
+	Name = "Load Config", Description = "Load the selected saved config",
+	ButtonText = "Load",
+	Callback = function()
+		local name = Window.Flags.ConfigList and Window.Flags.ConfigList.Value
+		if not name or name == "" then
+			Window:Notify({ Title = "Configs", Message = "Select a config first", Type = "Warning" })
+			return
+		end
+		local cfg, err = load_config(name)
+		if not cfg then
+			Window:Notify({ Title = "Configs", Message = "Load failed: " .. tostring(err), Type = "Error" })
+			return
+		end
+		apply_config(cfg, Window)
+		Window:Notify({ Title = "Configs", Message = "Loaded \"" .. name .. "\"", Type = "Success" })
+	end,
+})
+
+cfgSec:AddButton({
+	Name = "Delete Config", Description = "Delete the selected saved config",
+	ButtonText = "Delete",
+	Callback = function()
+		local name = Window.Flags.ConfigList and Window.Flags.ConfigList.Value
+		if not name or name == "" then
+			Window:Notify({ Title = "Configs", Message = "Select a config first", Type = "Warning" })
+			return
+		end
+		if delete_config(name) then
+			if savedAutoload.name == name then
+				write_autoload(false, "")
+				savedAutoload.enabled = false
+				savedAutoload.name = ""
+				if Window.Flags.AutoloadEnabled then
+					Window.Flags.AutoloadEnabled:Set(false, true)
+				end
+			end
+			refresh_config_list()
+			Window:Notify({ Title = "Configs", Message = "Deleted \"" .. name .. "\"", Type = "Success" })
+		else
+			Window:Notify({ Title = "Configs", Message = "Delete failed", Type = "Error" })
+		end
+	end,
+})
+
+cfgSec:AddButton({
+	Name = "Reset to Defaults", Description = "Restore all settings to default values",
+	ButtonText = "Reset",
+	Callback = function()
+		apply_config({
+			chances = {
+				Sick = DEFAULTS.chances.Sick,
+				Good = DEFAULTS.chances.Good,
+				Ok   = DEFAULTS.chances.Ok,
+				Bad  = DEFAULTS.chances.Bad,
+				Miss = DEFAULTS.chances.Miss,
+			},
+			windows = {
+				SickMin = DEFAULTS.windows.SickMin,
+				SickMax = DEFAULTS.windows.SickMax,
+				Good    = DEFAULTS.windows.Good,
+				Ok      = DEFAULTS.windows.Ok,
+				Bad     = DEFAULTS.windows.Bad,
+			},
+			min_release_delay = DEFAULTS.min_release_delay,
+			max_release_delay = DEFAULTS.max_release_delay,
+			max_kps_enabled   = DEFAULTS.max_kps_enabled,
+			max_kps           = DEFAULTS.max_kps,
+			enabled           = DEFAULTS.enabled,
+		}, Window)
+		Window:Notify({ Title = "Configs", Message = "Reset to defaults", Type = "Success" })
+	end,
+})
+
+-- ── Misc · Server ───────────────────────────────────────────
+local srvSec = MiscTab:AddSection("Server")
+
+srvSec:AddButton({
+	Name = "Rejoin Server", Description = "Rejoin the same server (script re-runs)",
+	ButtonText = "Rejoin",
+	Callback = function()
+		queue_script_rerun()
+		Window:Notify({ Title = "Server", Message = "Rejoining (script queued)…", Type = "Info", Duration = 2 })
+		task.defer(function()
+			local ok, err = pcall(function()
+				TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, active_player)
+			end)
+			if not ok then
+				Window:Notify({ Title = "Server", Message = "Rejoin failed: " .. tostring(err), Type = "Error" })
+			end
+		end)
+	end,
+})
+
+srvSec:AddButton({
+	Name = "Server Hop", Description = "Hop to another server (script re-runs)",
+	ButtonText = "Hop",
+	Callback = function()
+		Window:Notify({ Title = "Server", Message = "Finding a server (script queued)…", Type = "Info", Duration = 2 })
+		task.spawn(function()
+			local ok, err = server_hop()
+			if not ok then
+				Window:Notify({ Title = "Server", Message = tostring(err or "Hop failed"), Type = "Warning" })
+			end
+		end)
+	end,
+})
+
+-- ── Misc · Script ───────────────────────────────────────────
+local scriptSec = MiscTab:AddSection("Script")
+
+scriptSec:AddButton({
+	Name = "Unload Script", Description = "Completely remove the bot & UI",
+	ButtonText = "Unload",
+	Callback = function()
+		bot_state:Unload()
+		if heartbeatConn then heartbeatConn:Disconnect(); heartbeatConn = nil end
+		Window:Destroy()
+	end,
+})
+
+-- ── Startup ─────────────────────────────────────────────────
+task.defer(function()
+	local al = read_autoload()
+	if al.enabled and al.name ~= "" then
+		local cfg = load_config(al.name)
+		if cfg then
+			apply_config(cfg, Window)
+			Window:Notify({
+				Title = "Configs",
+				Message = "Autoloaded \"" .. al.name .. "\"",
+				Type = "Success", Duration = 3,
+			})
+		end
+	end
+
+	if bot_state.enabled or DEFAULTS.enabled then
+		bot_state.enabled = true
+		bot_state.active  = true
+		local ok = bindSong()
+		if ok then
+			statusLabel:Set("Status: Active  ·  Side: " .. (bot_state.detected_side or "?"))
+		else
+			statusLabel:Set("Status: Waiting for song…")
+		end
+	end
 end)
 
----------------------------------------------------------------------
--- FINAL NOTIFY
----------------------------------------------------------------------
-
-JonasUI:Notify({
-    Title = "Jonas Hub",
-    Message = "Loaded! Press LCtrl to toggle UI, Insert to toggle Auto Player.",
-    Type = "Success",
-    Duration = 5,
+Window:Notify({
+	Title    = "Funky Friday",
+	Message  = "Loaded · JonasHub · RightShift to hide",
+	Type     = "Success",
+	Duration = 4,
 })
