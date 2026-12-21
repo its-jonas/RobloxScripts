@@ -25,7 +25,7 @@ end)
 
 local DEFAULTS = {
 	chances = { Sick = 70, Good = 20, Ok = 7, Bad = 2, Miss = 1 },
-	windows = { SickMin = -50, SickMax = 15, Good = 100, Ok = 150, Bad = 200 },
+	windows = { SickMin = -16, SickMax = -16, Good = 100, Ok = 150, Bad = 200 },
 	min_release_delay = 0.060,
 	max_release_delay = 0.090,
 	max_kps_enabled   = false,
