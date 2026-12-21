@@ -22,6 +22,11 @@
 		Name = "Walk speed", Min = 0, Max = 100, Default = 16, Increment = 1, Suffix = " sps",
 		Callback = function(v) end,
 	})
+	Section:AddRangeSlider("Range", {
+		Name = "Damage range", Min = 0, Max = 100, Default = { 20, 80 }, Increment = 1,
+		MinGap = 0,   -- optional: smallest allowed distance between the two handles
+		Callback = function(low, high) print("Range", low, high) end,
+	})
 	Section:AddDropdown("Team", { Name = "Team", Items = {"Red","Blue","Green"}, Default = "Red" })
 	Section:AddDropdown("Tools", { Name = "Tools", Items = {"Sword","Bow"}, Multi = true })
 	Section:AddInput("Msg", { Name = "Message", Placeholder = "Say something…" })
@@ -32,6 +37,8 @@
 	Window:Notify({ Title = "Loaded", Message = "Welcome!", Type = "Success", Duration = 4 })
 
 	-- Values by id:    Window.Flags.Speed.Value
+	--                  Window.Flags.Range.Value[1], Window.Flags.Range.Value[2]
+	--                  local low, high = Window.Flags.Range:Get()
 	-- Save / restore:  local cfg = Window:GetConfig();  Window:LoadConfig(cfg)
 ]]
 
@@ -60,7 +67,7 @@ local DefaultTheme = {
 	Danger     = Color3.fromRGB(248, 113, 113),
 }
 
-local Lumen = { Version = "1.0.0" }
+local Lumen = { Version = "1.1.0" }
 
 -- ════════════════════════════════════════════════════════════
 --  Helpers
@@ -748,6 +755,148 @@ function Lumen:CreateWindow(opts)
 						tween(knob, { Size = UDim2.fromOffset(14, 14) }, 0.12)
 					end
 				end)
+				return register(id, el)
+			end
+
+			-- ── Range slider (two handles: min + max) ───────
+			-- AddRangeSlider("Id", { Name, Description, Min, Max, Default = {low, high},
+			--                        Increment, MinGap, Suffix, Callback = function(low, high) })
+			function sec:AddRangeSlider(id, o)
+				o = o or {}
+				local min, max = o.Min or 0, o.Max or 100
+				local inc      = o.Increment or 1
+				local suffix   = o.Suffix or ""
+				local gap      = math.max(o.MinGap or 0, 0)
+				local decimals = 0
+				local frac = string.match(tostring(inc), "%.(%d+)$")
+				if frac then decimals = #frac end
+
+				local function snap(v)
+					v = math.clamp(v, min, max)
+					v = math.floor((v - min) / inc + 0.5) * inc + min
+					return math.clamp(tonumber(string.format("%.6f", v)), min, max)
+				end
+
+				local dLow, dHigh = min, max
+				if type(o.Default) == "table" then
+					dLow  = tonumber(o.Default[1]) or min
+					dHigh = tonumber(o.Default[2]) or max
+				end
+				local low, high = snap(dLow), snap(dHigh)
+				if low > high then low, high = high, low end
+
+				local row = makeRow(o.Name or id, o.Description, 66, 160, 42)
+				local el = { Type = "RangeSlider", Value = { low, high } }
+
+				local valueLbl = label({
+					AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 13),
+					Size = UDim2.fromOffset(150, 16), TextXAlignment = Enum.TextXAlignment.Right,
+					Font = FONT_BOLD, TextColor3 = T.Accent2, Parent = row,
+				})
+				local hit = new("Frame", {
+					Position = UDim2.fromOffset(14, 42), Size = UDim2.new(1, -28, 0, 20),
+					BackgroundTransparency = 1, Parent = row,
+				})
+				local bar = new("Frame", {
+					AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(0, 0.5),
+					Size = UDim2.new(1, 0, 0, 6), BackgroundColor3 = T.Field, Parent = hit,
+				}, { corner(3), stroke(T.Line, 1, 0.3) })
+				local fill = new("Frame", {
+					Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.new(1, 1, 1), Parent = bar,
+				}, { corner(3), gradient(T.Accent, T.Accent2, 0) })
+				local knobLow = new("Frame", {
+					AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(14, 14),
+					BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 1, Parent = bar,
+				}, { corner(7), stroke(T.Accent, 2) })
+				local knobHigh = new("Frame", {
+					AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(14, 14),
+					BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 1, Parent = bar,
+				}, { corner(7), stroke(T.Accent, 2) })
+
+				local function fmt(v)
+					return string.format("%." .. decimals .. "f", v) .. suffix
+				end
+
+				local function render()
+					local span = max - min
+					local pLow  = (span == 0) and 0 or (low  - min) / span
+					local pHigh = (span == 0) and 0 or (high - min) / span
+					fill.Position = UDim2.fromScale(pLow, 0)
+					fill.Size     = UDim2.fromScale(pHigh - pLow, 1)
+					knobLow.Position  = UDim2.new(pLow,  0, 0.5, 0)
+					knobHigh.Position = UDim2.new(pHigh, 0, 0.5, 0)
+					valueLbl.Text = fmt(low) .. "  –  " .. fmt(high)
+				end
+				render()
+
+				local function commit(l, h, silent)
+					if l == low and h == high then return end
+					low, high = l, h
+					el.Value = { low, high }
+					render()
+					if not silent then fire(o.Callback, low, high) end
+				end
+
+				function el:Set(v, silent)
+					if type(v) ~= "table" then return end
+					local l = snap(tonumber(v[1]) or low)
+					local h = snap(tonumber(v[2]) or high)
+					if l > h then l, h = h, l end
+					commit(l, h, silent)
+				end
+				function el:Get() return low, high end
+
+				-- ── Dragging ──
+				local active = nil -- "low" | "high" | nil
+
+				local function valueAt(x)
+					local pct = math.clamp((x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
+					return snap(min + pct * (max - min))
+				end
+
+				local function drag(x)
+					local v = valueAt(x)
+					if active == "low" then
+						commit(snap(math.min(v, high - gap)), high)
+					elseif active == "high" then
+						commit(low, snap(math.max(v, low + gap)))
+					end
+				end
+
+				local function grow(knob, big)
+					tween(knob, { Size = big and UDim2.fromOffset(18, 18) or UDim2.fromOffset(14, 14) }, 0.12)
+				end
+
+				hit.InputBegan:Connect(function(input)
+					if not isPointer(input) then return end
+					local v = valueAt(input.Position.X)
+					local dl, dh = math.abs(v - low), math.abs(v - high)
+					if dl == dh then
+						-- handles overlap: pick the one that can move toward the click
+						active = (v < low) and "low" or "high"
+					else
+						active = (dl < dh) and "low" or "high"
+					end
+					knobLow.ZIndex  = (active == "low")  and 2 or 1
+					knobHigh.ZIndex = (active == "high") and 2 or 1
+					page.ScrollingEnabled = false
+					grow(active == "low" and knobLow or knobHigh, true)
+					drag(input.Position.X)
+				end)
+				connect(UserInputService.InputChanged, function(input)
+					if active and (input.UserInputType == Enum.UserInputType.MouseMovement
+						or input.UserInputType == Enum.UserInputType.Touch) then
+						drag(input.Position.X)
+					end
+				end)
+				connect(UserInputService.InputEnded, function(input)
+					if active and isPointer(input) then
+						grow(active == "low" and knobLow or knobHigh, false)
+						active = nil
+						page.ScrollingEnabled = true
+					end
+				end)
+
 				return register(id, el)
 			end
 
