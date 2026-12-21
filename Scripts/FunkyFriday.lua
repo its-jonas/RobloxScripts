@@ -1,19 +1,11 @@
 --[[
-	Funky Friday  ·  Lumen UI
-	Credits: Breezipsettings (original bot) · Lumen UI
+	Funky Friday Autoplayer
+	Credits: Breezipsettings (original bot)
 ]]
 
 local SCRIPT_URL = "https://raw.githubusercontent.com/its-jonas/RobloxScripts/main/Scripts/FunkyFriday.lua"
 
--- ════════════════════════════════════════════════════════════
---  Load Lumen
--- ════════════════════════════════════════════════════════════
-
 local Lumen = loadstring(game:HttpGet("https://raw.githubusercontent.com/its-jonas/RobloxScripts/refs/heads/main/UILibrary.lua"))()
-
--- ════════════════════════════════════════════════════════════
---  Services
--- ════════════════════════════════════════════════════════════
 
 local core_players       = game:GetService("Players")
 local core_run           = game:GetService("RunService")
@@ -25,25 +17,21 @@ local MarketplaceService = game:GetService("MarketplaceService")
 local global_env    = (getgenv and getgenv()) or _G
 local active_player = core_players.LocalPlayer
 local core_gui      = active_player:WaitForChild("PlayerGui")
-local gamename      = MarketplaceService:GetProductInfo(game.PlaceId).Name
 
--- ════════════════════════════════════════════════════════════
---  Defaults
--- ════════════════════════════════════════════════════════════
+local gamename = "Funky Friday"
+pcall(function()
+	gamename = MarketplaceService:GetProductInfo(game.PlaceId).Name
+end)
 
 local DEFAULTS = {
 	chances = { Sick = 70, Good = 20, Ok = 7, Bad = 2, Miss = 1 },
 	windows = { SickMin = -50, SickMax = 15, Good = 100, Ok = 150, Bad = 200 },
-	min_release_delay = 0.030,
-	max_release_delay = 0.050,
+	min_release_delay = 0.040,
+	max_release_delay = 0.070,
 	max_kps_enabled   = false,
 	max_kps           = 15,
 	enabled           = true,
 }
-
--- ════════════════════════════════════════════════════════════
---  Bot Core
--- ════════════════════════════════════════════════════════════
 
 if type(global_env.__HeadlessFFBot) == "table" and type(global_env.__HeadlessFFBot.Unload) == "function" then
 	pcall(function() global_env.__HeadlessFFBot:Unload() end)
@@ -100,6 +88,18 @@ function bot_state:Unload()
 end
 
 local function wipe_connections()
+	for _, conn in ipairs(self.connections or bot_state.connections) do
+		if typeof(conn) == "RBXScriptConnection" then
+			pcall(function() conn:Disconnect() end)
+		end
+	end
+	table.clear(bot_state.connections)
+	table.clear(bot_state.tracked_notes)
+	table.clear(bot_state.lane_states)
+end
+
+-- fix wipe_connections (no self)
+function wipe_connections()
 	for _, conn in ipairs(bot_state.connections) do
 		if typeof(conn) == "RBXScriptConnection" then
 			pcall(function() conn:Disconnect() end)
@@ -172,6 +172,17 @@ end
 
 local function ms_to_pixels(ms)
 	return (ms / 1000) * bot_state.scroll_speed
+end
+
+-- Max how far past the receptor a note may still be hittable / tracked
+local function max_late_pixels()
+	return ms_to_pixels((bot_state.windows.Bad or 200) + 25)
+end
+
+local function max_early_pixels()
+	local w = bot_state.windows
+	local early = math.max(math.abs(w.SickMin or 50), math.abs(w.SickMax or 0), w.Bad or 200)
+	return ms_to_pixels(early + 25)
 end
 
 local scriptable_input_supported = pcall(function()
@@ -250,7 +261,7 @@ local function execute_release(action_instance, receptor)
 end
 
 local function evaluate_special_note(note_object)
-	if not note_object then return false end
+	if not note_object then return true end
 	for _, key in ipairs({"NoteType", "Type", "Name"}) do
 		local val = note_object:GetAttribute(key)
 		if val then
@@ -261,7 +272,19 @@ local function evaluate_special_note(note_object)
 		end
 	end
 	local n = string.lower(note_object.Name)
-	return n:find("death") or n:find("poison") or n:find("ink") or n:find("mechanic") or false
+	if n:find("death") or n:find("poison") or n:find("ink") or n:find("mechanic") then
+		return true
+	end
+	return false
+end
+
+-- Reject non-note GUI junk that sometimes appears in Notes folders
+local function is_valid_note(note_object)
+	if not note_object or not note_object:IsA("GuiObject") then return false end
+	if not note_object.Visible then return false end
+	if note_object.AbsoluteSize.X <= 1 or note_object.AbsoluteSize.Y <= 1 then return false end
+	if evaluate_special_note(note_object) then return false end
+	return true
 end
 
 local function get_hold_tail(note_object)
@@ -360,7 +383,7 @@ local function bindSong()
 					activeHoldEntry = nil, holdCount = 0, pendingRelease = nil, lastPressTime = nil,
 				}
 				local function track(child)
-					if child:IsA("GuiObject") and not evaluate_special_note(child) then
+					if is_valid_note(child) then
 						table.insert(bot_state.tracked_notes[lane].notes, {
 							obj = child, hit = false, released = false,
 							isHold = is_hold_note(child),
@@ -382,6 +405,7 @@ local function sample_speed(entry, noteObj)
 	local now, y = os.clock(), noteObj.AbsolutePosition.Y
 	if entry.lastY and entry.lastTime and (now - entry.lastTime) > 0.008 then
 		local dy, dt = y - entry.lastY, now - entry.lastTime
+		-- only sample while note is approaching receptor (moving down, still above-ish)
 		if dy > 0 and dt > 0 then
 			table.insert(bot_state.speed_samples, dy / dt)
 			if #bot_state.speed_samples > 12 then table.remove(bot_state.speed_samples, 1) end
@@ -411,7 +435,20 @@ end
 local function should_hit(entry, noteY, receptorY)
 	local offsetMs = entry.targetOffset
 	if offsetMs == nil then return false end
+
 	local pixelOffset = ms_to_pixels(offsetMs)
+	local lateLimit  = max_late_pixels()
+	local earlyLimit = max_early_pixels()
+
+	-- Note too far above receptor → not yet
+	if noteY < receptorY - earlyLimit then
+		return false
+	end
+	-- Note too far below receptor → never hit (stale)
+	if noteY > receptorY + lateLimit then
+		return false
+	end
+
 	local tol = (offsetMs == 0) and math.max(1, ms_to_pixels(4)) or 0
 	return noteY >= (receptorY + pixelOffset - tol)
 end
@@ -428,13 +465,26 @@ heartbeatConn = core_run.Heartbeat:Connect(function()
 	end
 	if not window_node then return end
 
+	local lateLimit = max_late_pixels()
+
 	for lane, data in pairs(bot_state.tracked_notes) do
 		local receptor, action, laneState = data.receptor, data.action, bot_state.lane_states[lane]
 		if receptor and receptor.Parent and action and laneState then
 			local receptorY, notesList = receptor.AbsolutePosition.Y, data.notes
 			for i = #notesList, 1, -1 do
 				local entry, noteObj = notesList[i], notesList[i].obj
-				if not noteObj or not noteObj.Parent or not noteObj.Visible or evaluate_special_note(noteObj) then
+
+				-- Drop invalid / gone / special / far-past notes (no press)
+				local invalid = (not noteObj)
+					or (not noteObj.Parent)
+					or (not noteObj.Visible)
+					or (not is_valid_note(noteObj) and entry.hit == false)
+					or evaluate_special_note(noteObj)
+
+				local noteY = noteObj and noteObj.AbsolutePosition.Y
+				local tooFarPast = noteY and (noteY > receptorY + lateLimit)
+
+				if invalid or tooFarPast then
 					if laneState.activeHoldEntry == entry then
 						laneState.activeHoldEntry = nil
 						laneState.holdCount = math.max(0, laneState.holdCount - 1)
@@ -444,12 +494,9 @@ heartbeatConn = core_run.Heartbeat:Connect(function()
 				else
 					sample_speed(entry, noteObj)
 					ensure_judgment(entry)
-					local noteY = noteObj.AbsolutePosition.Y
 
 					if entry.judgment == "Miss" or entry.targetOffset == nil then
-						if noteY > receptorY + ms_to_pixels(bot_state.windows.Bad + 40) then
-							table.remove(notesList, i)
-						end
+						-- wait until past window, then drop (handled by tooFarPast)
 					elseif not entry.hit then
 						if should_hit(entry, noteY, receptorY) and can_press_lane(laneState) then
 							if laneState.holdCount == 0 then
@@ -645,37 +692,25 @@ local function write_autoload(enabled, name)
 	return pcall(writefile, AUTOLOAD_FILE, payload)
 end
 
--- ════════════════════════════════════════════════════════════
---  Script re-run on teleport (fixed URL)
--- ════════════════════════════════════════════════════════════
-
 local function queue_script_rerun()
 	local q = queue_on_teleport or (syn and syn.queue_on_teleport) or (fluxus and fluxus.queue_on_teleport)
 	if not q then return false end
-
-	-- Prefer explicit override, otherwise the fixed raw URL
 	local source = global_env.FunkyFridayScriptSource
 	local url    = global_env.FunkyFridayScriptURL or SCRIPT_URL
-
 	if type(source) == "string" and #source > 80 then
 		return pcall(q, source)
 	end
-
-	local code = string.format('loadstring(game:HttpGet(%q))()', url)
-	return pcall(q, code)
+	return pcall(q, string.format('loadstring(game:HttpGet(%q))()', url))
 end
 
 local function server_hop()
 	queue_script_rerun()
-
 	local placeId, jobId = game.PlaceId, game.JobId
 	local cursor, servers = "", {}
-
 	for _ = 1, 5 do
 		local url = string.format(
 			"https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100%s",
-			placeId,
-			cursor ~= "" and ("&cursor=" .. cursor) or ""
+			placeId, cursor ~= "" and ("&cursor=" .. cursor) or ""
 		)
 		local ok, body = pcall(function() return game:HttpGet(url) end)
 		if not ok or not body then break end
@@ -689,21 +724,18 @@ local function server_hop()
 		if data.nextPageCursor then cursor = data.nextPageCursor else break end
 		if #servers >= 5 then break end
 	end
-
 	if #servers == 0 then
 		pcall(function() TeleportService:Teleport(placeId, active_player) end)
 		return false, "No other servers found"
 	end
-
 	local target = servers[math.random(1, #servers)]
-	local ok, err = pcall(function()
+	return pcall(function()
 		TeleportService:TeleportToPlaceInstance(placeId, target, active_player)
 	end)
-	return ok, err
 end
 
 -- ════════════════════════════════════════════════════════════
---  Lumen UI
+--  UI
 -- ════════════════════════════════════════════════════════════
 
 local Window = Lumen:CreateWindow({
@@ -716,7 +748,6 @@ local MainTab     = Window:AddTab("Main", "rbxassetid://7733960981")
 local SettingsTab = Window:AddTab("Settings", "rbxassetid://7734053499")
 local MiscTab     = Window:AddTab("Misc", "rbxassetid://7734055921")
 
--- ── Main ────────────────────────────────────────────────────
 local mainSec = MainTab:AddSection("Auto Player")
 local statusLabel = mainSec:AddLabel("Status: Idle")
 
@@ -763,42 +794,31 @@ mainSec:AddButton({
 	end,
 })
 
--- ── Judgment Chances ────────────────────────────────────────
 local chanceSec = MainTab:AddSection("Judgment Chances (%)")
-
 local function makeChanceSlider(id, name, default)
 	chanceSec:AddSlider(id, {
 		Name = name, Min = 0, Max = 100, Default = default, Increment = 1, Suffix = "%",
 		Callback = function(v) bot_state.chances[id] = v end,
 	})
 end
-
 makeChanceSlider("Sick", "Sick Chance", DEFAULTS.chances.Sick)
 makeChanceSlider("Good", "Good Chance", DEFAULTS.chances.Good)
 makeChanceSlider("Ok",   "Ok Chance",   DEFAULTS.chances.Ok)
 makeChanceSlider("Bad",  "Bad Chance",  DEFAULTS.chances.Bad)
 makeChanceSlider("Miss", "Miss Chance", DEFAULTS.chances.Miss)
 
--- ── Max KPS ─────────────────────────────────────────────────
 local kpsSec = MainTab:AddSection("KPS Limit (per key)")
-
 kpsSec:AddToggle("MaxKpsEnabled", {
-	Name = "Enable Max KPS",
-	Description = "Cap how fast each key can be pressed",
-	Default = false,
-	Callback = function(on) bot_state.max_kps_enabled = on end,
+	Name = "Enable Max KPS", Description = "Cap how fast each key can be pressed",
+	Default = false, Callback = function(on) bot_state.max_kps_enabled = on end,
 })
-
 kpsSec:AddSlider("MaxKps", {
-	Name = "Maximum KPS",
-	Description = "Max presses/sec on each individual key",
+	Name = "Maximum KPS", Description = "Max presses/sec on each individual key",
 	Min = 1, Max = 100, Default = 15, Increment = 1, Suffix = " kps",
 	Callback = function(v) bot_state.max_kps = v end,
 })
 
--- ── Settings · Judgment Windows ─────────────────────────────
 local winSec = SettingsTab:AddSection("Judgment Windows (ms)")
-
 winSec:AddRangeSlider("SickWindow", {
 	Name = "Sick Window", Description = "Early (neg) → Late (pos). 0–0 = perfect.",
 	Min = -50, Max = 50, Default = { DEFAULTS.windows.SickMin, DEFAULTS.windows.SickMax },
@@ -808,28 +828,20 @@ winSec:AddRangeSlider("SickWindow", {
 		bot_state.windows.SickMax = hi
 	end,
 })
-
 winSec:AddSlider("GoodMax", {
-	Name = "Good Max", Description = "Outer bound of Good band (ms)",
-	Min = 50, Max = 150, Default = DEFAULTS.windows.Good, Increment = 1, Suffix = " ms",
+	Name = "Good Max", Min = 50, Max = 150, Default = DEFAULTS.windows.Good, Increment = 1, Suffix = " ms",
 	Callback = function(v) bot_state.windows.Good = v end,
 })
-
 winSec:AddSlider("OkMax", {
-	Name = "Ok Max", Description = "Outer bound of Ok band (ms)",
-	Min = 100, Max = 200, Default = DEFAULTS.windows.Ok, Increment = 1, Suffix = " ms",
+	Name = "Ok Max", Min = 100, Max = 200, Default = DEFAULTS.windows.Ok, Increment = 1, Suffix = " ms",
 	Callback = function(v) bot_state.windows.Ok = v end,
 })
-
 winSec:AddSlider("BadMax", {
-	Name = "Bad Max", Description = "Outer bound of Bad band (ms)",
-	Min = 150, Max = 250, Default = DEFAULTS.windows.Bad, Increment = 1, Suffix = " ms",
+	Name = "Bad Max", Min = 150, Max = 250, Default = DEFAULTS.windows.Bad, Increment = 1, Suffix = " ms",
 	Callback = function(v) bot_state.windows.Bad = v end,
 })
 
--- ── Settings · Release Delay ────────────────────────────────
 local relSec = SettingsTab:AddSection("Release Delay")
-
 relSec:AddRangeSlider("ReleaseDelay", {
 	Name = "Release Delay", Description = "Min – Max hold time for non-hold notes",
 	Min = 0, Max = 0.5,
@@ -841,84 +853,101 @@ relSec:AddRangeSlider("ReleaseDelay", {
 	end,
 })
 
--- ── Misc · Configs ──────────────────────────────────────────
 local cfgSec = MiscTab:AddSection("Configs")
-
 local savedAutoload = read_autoload()
-
 local configNameInput = cfgSec:AddInput("ConfigName", {
-	Name = "Config Name",
-	Placeholder = "my config…",
-	Default = "",
+	Name = "Config Name", Placeholder = "my config…", Default = "",
 })
+
+local function current_config_name()
+	local fromList = Window.Flags.ConfigList and Window.Flags.ConfigList.Value
+	if type(fromList) == "string" and fromList ~= "" then return fromList end
+	if type(savedAutoload.name) == "string" and savedAutoload.name ~= "" then return savedAutoload.name end
+	local typed = configNameInput and configNameInput:Get()
+	if type(typed) == "string" then
+		typed = string.gsub(typed, "^%s+", ""):gsub("%s+$", "")
+		if typed ~= "" then return typed end
+	end
+	return ""
+end
+
+local function persist_autoload(enabled, name)
+	if name == nil or name == "" then name = current_config_name() end
+	if (name == nil or name == "") and type(savedAutoload.name) == "string" then name = savedAutoload.name end
+	enabled = enabled == true
+	name = tostring(name or "")
+	write_autoload(enabled, name)
+	savedAutoload.enabled = enabled
+	savedAutoload.name = name
+	return enabled, name
+end
 
 local configDropdown
 local function refresh_config_list(selectName)
 	local names = list_configs()
 	if configDropdown and configDropdown.Refresh then
 		configDropdown:Refresh(names)
-		if selectName then configDropdown:Set(selectName, true) end
+		if selectName and selectName ~= "" then configDropdown:Set(selectName, true) end
 	end
 end
 
 configDropdown = cfgSec:AddDropdown("ConfigList", {
 	Name = "Saved Configs",
 	Items = list_configs(),
-	Default = savedAutoload.name ~= "" and savedAutoload.name or nil,
+	Default = (savedAutoload.name ~= "" and savedAutoload.name) or nil,
 	AllowNone = true,
+	Callback = function(value)
+		if savedAutoload.enabled and type(value) == "string" and value ~= "" then
+			persist_autoload(true, value)
+		end
+	end,
 })
 
 cfgSec:AddToggle("AutoloadEnabled", {
 	Name = "Autoload Config",
 	Description = "Load the selected config automatically when the script starts",
-	Default = savedAutoload.enabled,
+	Default = savedAutoload.enabled == true,
 	Callback = function(on)
-		local name = (Window.Flags.ConfigList and Window.Flags.ConfigList.Value) or savedAutoload.name or ""
-		write_autoload(on, name)
-		savedAutoload.enabled = on
-		savedAutoload.name = name
+		local _, savedName = persist_autoload(on, current_config_name())
+		if on then
+			if savedName == "" then
+				Window:Notify({ Title = "Configs", Message = "Autoload on, but no config selected — pick one and press Set", Type = "Warning", Duration = 4 })
+			else
+				Window:Notify({ Title = "Configs", Message = "Will autoload \"" .. savedName .. "\"", Type = "Info", Duration = 2 })
+			end
+		end
 	end,
 })
 
 cfgSec:AddButton({
-	Name = "Set Autoload Config",
-	Description = "Use the currently selected config for autoload",
+	Name = "Set Autoload Config", Description = "Use the currently selected config for autoload",
 	ButtonText = "Set",
 	Callback = function()
-		local name = Window.Flags.ConfigList and Window.Flags.ConfigList.Value
-		if not name or name == "" then
-			Window:Notify({ Title = "Configs", Message = "Select a config first", Type = "Warning" })
+		local name = current_config_name()
+		if name == "" then
+			Window:Notify({ Title = "Configs", Message = "Select or type a config name first", Type = "Warning" })
 			return
 		end
-		local enabled = Window.Flags.AutoloadEnabled and Window.Flags.AutoloadEnabled.Value
-		if enabled == nil then enabled = savedAutoload.enabled end
-		write_autoload(enabled == true, name)
-		savedAutoload.name = name
-		savedAutoload.enabled = enabled == true
-		Window:Notify({
-			Title = "Configs",
-			Message = "Autoload set to \"" .. name .. "\"" .. (enabled and " (on)" or " (off)"),
-			Type = "Success",
-		})
+		if Window.Flags.AutoloadEnabled then Window.Flags.AutoloadEnabled:Set(true, true) end
+		persist_autoload(true, name)
+		Window:Notify({ Title = "Configs", Message = "Autoload set to \"" .. name .. "\"", Type = "Success" })
 	end,
 })
 
 cfgSec:AddButton({
-	Name = "Save Config", Description = "Save current settings under the name above",
-	ButtonText = "Save",
+	Name = "Save Config", ButtonText = "Save",
 	Callback = function()
 		local name = (configNameInput and configNameInput:Get()) or ""
 		name = string.gsub(tostring(name), "^%s+", ""):gsub("%s+$", "")
+		if name == "" then name = current_config_name() end
 		if name == "" then
-			name = Window.Flags.ConfigList and Window.Flags.ConfigList.Value or ""
-		end
-		if not name or name == "" then
 			Window:Notify({ Title = "Configs", Message = "Enter a config name first", Type = "Warning" })
 			return
 		end
 		local ok, err = save_config(name)
 		if ok then
 			refresh_config_list(name)
+			if savedAutoload.enabled then persist_autoload(true, name) end
 			Window:Notify({ Title = "Configs", Message = "Saved \"" .. name .. "\"", Type = "Success" })
 		else
 			Window:Notify({ Title = "Configs", Message = "Save failed: " .. tostring(err), Type = "Error" })
@@ -927,11 +956,10 @@ cfgSec:AddButton({
 })
 
 cfgSec:AddButton({
-	Name = "Load Config", Description = "Load the selected saved config",
-	ButtonText = "Load",
+	Name = "Load Config", ButtonText = "Load",
 	Callback = function()
-		local name = Window.Flags.ConfigList and Window.Flags.ConfigList.Value
-		if not name or name == "" then
+		local name = current_config_name()
+		if name == "" then
 			Window:Notify({ Title = "Configs", Message = "Select a config first", Type = "Warning" })
 			return
 		end
@@ -946,22 +974,17 @@ cfgSec:AddButton({
 })
 
 cfgSec:AddButton({
-	Name = "Delete Config", Description = "Delete the selected saved config",
-	ButtonText = "Delete",
+	Name = "Delete Config", ButtonText = "Delete",
 	Callback = function()
-		local name = Window.Flags.ConfigList and Window.Flags.ConfigList.Value
-		if not name or name == "" then
+		local name = current_config_name()
+		if name == "" then
 			Window:Notify({ Title = "Configs", Message = "Select a config first", Type = "Warning" })
 			return
 		end
 		if delete_config(name) then
 			if savedAutoload.name == name then
-				write_autoload(false, "")
-				savedAutoload.enabled = false
-				savedAutoload.name = ""
-				if Window.Flags.AutoloadEnabled then
-					Window.Flags.AutoloadEnabled:Set(false, true)
-				end
+				persist_autoload(false, "")
+				if Window.Flags.AutoloadEnabled then Window.Flags.AutoloadEnabled:Set(false, true) end
 			end
 			refresh_config_list()
 			Window:Notify({ Title = "Configs", Message = "Deleted \"" .. name .. "\"", Type = "Success" })
@@ -972,40 +995,24 @@ cfgSec:AddButton({
 })
 
 cfgSec:AddButton({
-	Name = "Reset to Defaults", Description = "Restore all settings to default values",
-	ButtonText = "Reset",
+	Name = "Reset to Defaults", ButtonText = "Reset",
 	Callback = function()
 		apply_config({
-			chances = {
-				Sick = DEFAULTS.chances.Sick,
-				Good = DEFAULTS.chances.Good,
-				Ok   = DEFAULTS.chances.Ok,
-				Bad  = DEFAULTS.chances.Bad,
-				Miss = DEFAULTS.chances.Miss,
-			},
-			windows = {
-				SickMin = DEFAULTS.windows.SickMin,
-				SickMax = DEFAULTS.windows.SickMax,
-				Good    = DEFAULTS.windows.Good,
-				Ok      = DEFAULTS.windows.Ok,
-				Bad     = DEFAULTS.windows.Bad,
-			},
+			chances = { Sick = 70, Good = 20, Ok = 7, Bad = 2, Miss = 1 },
+			windows = { SickMin = -50, SickMax = 15, Good = 100, Ok = 150, Bad = 200 },
 			min_release_delay = DEFAULTS.min_release_delay,
 			max_release_delay = DEFAULTS.max_release_delay,
-			max_kps_enabled   = DEFAULTS.max_kps_enabled,
-			max_kps           = DEFAULTS.max_kps,
-			enabled           = DEFAULTS.enabled,
+			max_kps_enabled = DEFAULTS.max_kps_enabled,
+			max_kps = DEFAULTS.max_kps,
+			enabled = DEFAULTS.enabled,
 		}, Window)
 		Window:Notify({ Title = "Configs", Message = "Reset to defaults", Type = "Success" })
 	end,
 })
 
--- ── Misc · Server ───────────────────────────────────────────
 local srvSec = MiscTab:AddSection("Server")
-
 srvSec:AddButton({
-	Name = "Rejoin Server", Description = "Rejoin the same server (script re-runs)",
-	ButtonText = "Rejoin",
+	Name = "Rejoin Server", ButtonText = "Rejoin",
 	Callback = function()
 		queue_script_rerun()
 		Window:Notify({ Title = "Server", Message = "Rejoining (script queued)…", Type = "Info", Duration = 2 })
@@ -1019,10 +1026,8 @@ srvSec:AddButton({
 		end)
 	end,
 })
-
 srvSec:AddButton({
-	Name = "Server Hop", Description = "Hop to another server (script re-runs)",
-	ButtonText = "Hop",
+	Name = "Server Hop", ButtonText = "Hop",
 	Callback = function()
 		Window:Notify({ Title = "Server", Message = "Finding a server (script queued)…", Type = "Info", Duration = 2 })
 		task.spawn(function()
@@ -1034,12 +1039,9 @@ srvSec:AddButton({
 	end,
 })
 
--- ── Misc · Script ───────────────────────────────────────────
 local scriptSec = MiscTab:AddSection("Script")
-
 scriptSec:AddButton({
-	Name = "Unload Script", Description = "Completely remove the bot & UI",
-	ButtonText = "Unload",
+	Name = "Unload Script", ButtonText = "Unload",
 	Callback = function()
 		bot_state:Unload()
 		if heartbeatConn then heartbeatConn:Disconnect(); heartbeatConn = nil end
@@ -1047,36 +1049,38 @@ scriptSec:AddButton({
 	end,
 })
 
--- ── Startup ─────────────────────────────────────────────────
 task.defer(function()
 	local al = read_autoload()
-	if al.enabled and al.name ~= "" then
-		local cfg = load_config(al.name)
-		if cfg then
-			apply_config(cfg, Window)
-			Window:Notify({
-				Title = "Configs",
-				Message = "Autoloaded \"" .. al.name .. "\"",
-				Type = "Success", Duration = 3,
-			})
+	if al.enabled then
+		if al.name == "" then
+			Window:Notify({ Title = "Configs", Message = "Autoload is on but no config name is set", Type = "Warning", Duration = 4 })
+		else
+			local cfg, err = load_config(al.name)
+			if cfg then
+				apply_config(cfg, Window)
+				Window:Notify({ Title = "Configs", Message = "Autoloaded \"" .. al.name .. "\"", Type = "Success", Duration = 3 })
+			else
+				Window:Notify({ Title = "Configs", Message = "Autoload failed for \"" .. al.name .. "\": " .. tostring(err), Type = "Error", Duration = 5 })
+			end
 		end
 	end
 
-	if bot_state.enabled or DEFAULTS.enabled then
-		bot_state.enabled = true
-		bot_state.active  = true
+	if bot_state.enabled then
+		bot_state.active = true
 		local ok = bindSong()
 		if ok then
 			statusLabel:Set("Status: Active  ·  Side: " .. (bot_state.detected_side or "?"))
 		else
 			statusLabel:Set("Status: Waiting for song…")
 		end
+	else
+		statusLabel:Set("Status: Disabled")
 	end
 end)
 
 Window:Notify({
-	Title    = "Funky Friday",
-	Message  = "Loaded · JonasHub · RightShift to hide",
+	Title    = "Jonas Hub",
+	Message  = "Loaded · " .. tostring(gamename) .. " · LeftControl to hide",
 	Type     = "Success",
 	Duration = 4,
 })
