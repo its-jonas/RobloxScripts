@@ -1,11 +1,13 @@
 if game.PlaceId == 6447798030 then
-    loadstring(game:HttpGet('https://raw.githubusercontent.com/its-jonas/RobloxScripts/main/Scripts/FunkyFriday.lua'))()
-if game.PlaceId == 105055747082176 then
-    loadstring(game:HttpGet('https://raw.githubusercontent.com/its-jonas/RobloxScripts/main/Scripts/ScarySpelling.lua'))()
+    loadstring(game:HttpGet("https://raw.githubusercontent.com/its-jonas/RobloxScripts/main/Scripts/FunkyFriday.lua"))()
+elseif game.PlaceId == 105055747082176 then
+    loadstring(game:HttpGet("https://raw.githubusercontent.com/its-jonas/RobloxScripts/main/Scripts/ScarySpelling.lua"))()
 else
-    local Lumen = loadstring(game:HttpGet("https://raw.githubusercontent.com/its-jonas/RobloxScripts/main/UILibrary.lua"))()
+    local Lumen = loadstring(game:HttpGet("https://raw.githubusercontent.com/its-jonas/RobloxScripts/refs/heads/main/UILibrary.lua"))()
     Lumen:Notify({
-        Title = "Jonas Hub", Message = "Game is unsupported",
-        Type = "Error", Duration = 3,
+        Title = "Jonas Hub",
+        Message = "Game is unsupported",
+        Type = "Error",
+        Duration = 3,
     })
 end
