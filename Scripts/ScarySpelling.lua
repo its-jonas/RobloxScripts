@@ -103,6 +103,7 @@ end;
 local word_corrections = {
     ["genuis"] = "genius";
 	["hydroeletric"] = "hydroelectric";
+	["yt"] = "youtube";
 };
 
 local fix_word = function(word)
