@@ -6,7 +6,7 @@ end;
 
 getgenv().execute = true;
 
-local SCRIPT_URL = "";
+local SCRIPT_URL = "https://raw.githubusercontent.com/its-jonas/RobloxScripts/main/Scripts/ScarySpelling.lua";
 
 -- variables
 local marketplace_service = game:GetService("MarketplaceService");
@@ -16,13 +16,14 @@ local players = game:GetService("Players");
 local TeleportService = game:GetService("TeleportService");
 local HttpService = game:GetService("HttpService");
 local local_player = players.LocalPlayer;
+local MarketplaceService = game:GetService("MarketplaceService")
 
-local gamename = "Auto Typer";
+local gamename = "Scary Spelling";
 pcall(function()
-    gamename = marketplace_service:GetProductInfo(game.PlaceId).Name;
-end);
+	gamename = MarketplaceService:GetProductInfo(game.PlaceId).Name
+end)
 
--- defaults / settings (all of these are driven by the Lumen UI)
+-- default settings
 local DEFAULTS = {
     auto_type = true;
     auto_enter = true;
@@ -96,6 +97,20 @@ local type_token = 0;
 -- functions
 local remove_number = function(word)
     return word:gsub("%s?%(%d+%)", ""); -- remove the number shit (yes I stole this)
+end;
+
+-- known wrong spellings in the sound names -> the word that should actually be typed
+local word_corrections = {
+    ["genuis"] = "genius";
+};
+
+local fix_word = function(word)
+    word = remove_number(word);
+    local corrected = word_corrections[word:lower()];
+    if (corrected) then
+        return corrected;
+    end;
+    return word;
 end;
 
 local random_delay = function(min, max)
@@ -410,7 +425,7 @@ local function server_hop()
     end);
 end;
 
--- ui
+-- ui stuff
 local Window = Lumen:CreateWindow({
     Title = "Jonas Hub",
     SubTitle = gamename,
@@ -768,7 +783,7 @@ local sound_connection = game.DescendantAdded:Connect(function(v)
                 local sound_length = v.TimeLength;
                 v.Volume = 0;
                 v:Destroy();
-                current_word = remove_number(sound_info.Name);
+                current_word = fix_word(sound_info.Name);
                 word_label:Set("Current word: " .. current_word);
                 if (not getgenv().settings.auto_type) then return end;
                 task.wait(sound_length);
