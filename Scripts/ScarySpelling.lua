@@ -102,6 +102,7 @@ end;
 -- known wrong spellings in the sound names -> the word that should actually be typed
 local word_corrections = {
     ["genuis"] = "genius";
+	["hydroeletric"] = "hydroelectric";
 };
 
 local fix_word = function(word)
