@@ -104,6 +104,8 @@ local word_corrections = {
     ["genuis"] = "genius";
 	["hydroeletric"] = "hydroelectric";
 	["yt"] = "youtube";
+	["uncostutional"] = "unconstitutional";
+	["golfish"] = "goldfish";
 };
 
 local fix_word = function(word)
