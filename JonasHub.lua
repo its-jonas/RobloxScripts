@@ -1,5 +1,7 @@
 if game.PlaceId == 6447798030 then
     loadstring(game:HttpGet('https://raw.githubusercontent.com/its-jonas/RobloxScripts/main/Scripts/FunkyFriday.lua'))()
+if game.PlaceId == 105055747082176 then
+    loadstring(game:HttpGet('https://raw.githubusercontent.com/its-jonas/RobloxScripts/main/Scripts/ScarySpelling.lua'))()
 else
     local Lumen = loadstring(game:HttpGet("https://raw.githubusercontent.com/its-jonas/RobloxScripts/main/UILibrary.lua"))()
     Lumen:Notify({
