@@ -1,4 +1,4 @@
-local Lumen = loadstring(game:HttpGet("https://raw.githubusercontent.com/its-jonas/RobloxScripts/refs/heads/main/UILibrary.lua"))();
+local Lumen = loadstring(game:HttpGet("https://raw.githubusercontent.com/its-jonas/RobloxScripts/main/UILibrary.lua"))();
 
 if (getgenv().execute) then
     return;
