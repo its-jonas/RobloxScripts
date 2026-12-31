@@ -5,7 +5,7 @@
 
 local SCRIPT_URL = "https://raw.githubusercontent.com/its-jonas/RobloxScripts/main/Scripts/FunkyFriday.lua"
 
-local Lumen = loadstring(game:HttpGet("https://raw.githubusercontent.com/its-jonas/RobloxScripts/refs/heads/main/UILibrary.lua"))()
+local Lumen = loadstring(game:HttpGet("https://raw.githubusercontent.com/its-jonas/RobloxScripts/main/UILibrary.lua"))()
 
 local core_players       = game:GetService("Players")
 local core_run           = game:GetService("RunService")
