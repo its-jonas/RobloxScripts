@@ -59,28 +59,6 @@ local current_word;
 local type_token = 0;
 
 -- functions
-local remove_number = function(word)
-    return word:gsub("%s?%(%d+%)", "");
-end;
-
--- known wrong spellings in the sound names -> the word that should actually be typed
-local word_corrections = {
-    ["genuis"] = "genius";
-    ["hydroeletric"] = "hydroelectric";
-    ["yt"] = "youtube";
-    ["uncostutional"] = "unconstitutional";
-    ["golfish"] = "goldfish";
-};
-
-local fix_word = function(word)
-    word = remove_number(word);
-    local corrected = word_corrections[word:lower()];
-    if (corrected) then
-        return corrected;
-    end;
-    return word;
-end;
-
 local random_delay = function(min, max)
     return min + math.random() * (max - min);
 end;
@@ -951,7 +929,7 @@ task.spawn(function()
                         if (obj.SoundId ~= last_triggered_id or (now - last_trigger_time > 1.5)) then
                             last_triggered_id = obj.SoundId;
                             last_trigger_time = now;
-                            current_word = fix_word(word);
+                            current_word = word;
                             word_label:Set("Current word: " .. current_word);
                             task.spawn(input_word, current_word);
                         end;
